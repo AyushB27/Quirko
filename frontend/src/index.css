@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #17182B;
+  --color-tangerine: #FFB45D;
+  --color-lavender: #9B8CFF;
+  --color-mint: #70D6B2;
+  --color-cream: #FFF2D9;
+  --color-canvas: #F6F5F2;
+  --color-surface: #FFFFFF;
+  --color-ink: #25243A;
+  --color-muted: #777586;
+
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #F6F5F2;
+    color: #25243A;
+    line-height: 1.6;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  :focus-visible {
+    outline: 2px solid #9B8CFF;
+    outline-offset: 2px;
+  }
+}
+
+/* Tactile clay-inspired depth & interactive surfaces */
+.clay-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E8E4DA;
+  box-shadow:
+    0 2px 6px rgba(23, 24, 43, 0.04),
+    0 10px 24px -12px rgba(23, 24, 43, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.clay-btn-tangerine {
+  background: linear-gradient(180deg, #FFC278 0%, #FFB45D 100%);
+  color: #17182B;
+  box-shadow:
+    0 3px 0 #DF8E33,
+    0 8px 18px -6px rgba(223, 142, 51, 0.45);
+}
+
+.clay-btn-tangerine:active:not(:disabled) {
+  box-shadow: 0 1px 0 #DF8E33;
+}
+
+.clay-btn-mint {
+  background: linear-gradient(180deg, #86E1C0 0%, #70D6B2 100%);
+  color: #17182B;
+  box-shadow:
+    0 3px 0 #48AE8A,
+    0 8px 18px -6px rgba(72, 174, 138, 0.4);
+}
+
+.clay-btn-mint:active:not(:disabled) {
+  box-shadow: 0 1px 0 #48AE8A;
+}
+
+.clay-btn-lavender {
+  background: linear-gradient(180deg, #AD9FFF 0%, #9B8CFF 100%);
+  color: #FFFFFF;
+  box-shadow:
+    0 3px 0 #705EE0,
+    0 8px 18px -6px rgba(112, 94, 224, 0.42);
+}
+
+.clay-btn-lavender:active:not(:disabled) {
+  box-shadow: 0 1px 0 #705EE0;
+}
+
+/* Warm Cream + Mint subtle background split inspired by clay reference */
+.clay-hero-backdrop {
+  background: radial-gradient(circle at 92% 18%, rgba(112, 214, 178, 0.22) 0%, rgba(112, 214, 178, 0.08) 42%, transparent 65%),
+    linear-gradient(135deg, #FFFFFF 0%, #FFF8EC 58%, #EFFBF6 100%);
+}
+
+/* Smooth 3D flashcard perspective utilities */
+.perspective-1000 {
+  perspective: 1100px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+}

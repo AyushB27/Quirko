@@ -1,0 +1,1 @@
+"""Quirko backend application package."""
