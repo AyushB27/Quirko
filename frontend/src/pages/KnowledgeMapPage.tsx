@@ -149,7 +149,7 @@ export function KnowledgeMapPage({
         <div>
           <h3 className="text-lg font-extrabold text-[#17182B]">Knowledge Map is empty</h3>
           <p className="text-sm text-[#777586] mt-0.5">
-            Ingest study material or launch the DBMS ACID demo in <strong>My Learning</strong> to
+            Ingest study material or load the OSI Reference Model demo in <strong>Subjects</strong> to
             visualize prerequisites and mastery states.
           </p>
         </div>

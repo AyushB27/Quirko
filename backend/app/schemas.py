@@ -20,6 +20,7 @@ class UserOut(BaseModel):
     id: str
     email: str
     display_name: str
+    is_demo: bool = False
 
 
 class AuthResponse(BaseModel):
@@ -139,21 +140,6 @@ class TechniqueScoreOut(BaseModel):
     reason: str
 
 
-class RecommendationOut(BaseModel):
-    concept_id: str
-    recommended: Technique
-    reason: str
-    ranked: list[TechniqueScoreOut]
-    active_diagnosis: dict | None = None
-
-
-class GenerateRequest(BaseModel):
-    technique: Technique | None = None
-    theme: LearningTheme | None = None
-    complexity: ComplexityLevel | None = None
-    confused_with_concept_id: str | None = None
-
-
 class SourceFact(BaseModel):
     statement: str
     chunk_id: str
@@ -188,6 +174,22 @@ class ArtifactResponse(BaseModel):
     critic_notes: str | None = None
     payload: GeneratedPayload
     created_at: str
+
+
+class RecommendationOut(BaseModel):
+    concept_id: str
+    recommended: Technique
+    reason: str
+    ranked: list[TechniqueScoreOut]
+    active_diagnosis: dict | None = None
+    latest_artifact: ArtifactResponse | None = None
+
+
+class GenerateRequest(BaseModel):
+    technique: Technique | None = None
+    theme: LearningTheme | None = None
+    complexity: ComplexityLevel | None = None
+    confused_with_concept_id: str | None = None
 
 
 class TechniqueFeedbackRequest(BaseModel):

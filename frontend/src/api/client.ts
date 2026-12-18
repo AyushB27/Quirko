@@ -25,6 +25,7 @@ export interface UserAccount {
   id: string;
   email: string;
   display_name: string;
+  is_demo?: boolean;
 }
 
 export interface AuthResponse {
@@ -75,6 +76,7 @@ export const api = {
     request<AuthResponse>("/api/auth/signup", { method: "POST", body: JSON.stringify(payload) }),
   signin: (payload: { email: string; password: string }) =>
     request<AuthResponse>("/api/auth/signin", { method: "POST", body: JSON.stringify(payload) }),
+  demoSignin: () => request<AuthResponse>("/api/auth/demo", { method: "POST" }),
   me: () => request<UserAccount>("/api/auth/me"),
   signout: () => request<void>("/api/auth/signout", { method: "POST" }),
 
@@ -93,10 +95,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  createAcidDemo: () =>
-    request<{ space: SpaceResponse; outline: OutlineResponse }>("/api/spaces/demo-acid", {
-      method: "POST",
-    }),
+  createOsiDemo: (reset = false) =>
+    request<{ space: SpaceResponse; outline: OutlineResponse }>(
+      `/api/spaces/demo-osi${reset ? "?reset=true" : ""}`,
+      { method: "POST" }
+    ),
 
   ingestTextMaterial: (
     spaceId: string,

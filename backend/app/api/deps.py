@@ -1,6 +1,7 @@
 """FastAPI dependency providers."""
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from fastapi import Depends, Header, HTTPException
 import hashlib
 
@@ -41,10 +42,11 @@ def get_current_user(authorization: str | None = Header(default=None)) -> dict:
     return user
 
 
-def get_repository(user: dict = Depends(get_current_user)) -> Iterator[QuirkoRepository]:
+@contextmanager
+def open_user_repository(user_id: str) -> Iterator[QuirkoRepository]:
     settings = get_settings()
     account_db = settings.db_path.with_name(
-        f"{settings.db_path.stem}-{hashlib.sha256(user['id'].encode()).hexdigest()[:24]}{settings.db_path.suffix}"
+        f"{settings.db_path.stem}-{hashlib.sha256(user_id.encode()).hexdigest()[:24]}{settings.db_path.suffix}"
     )
     conn = create_connection(account_db)
     try:
@@ -56,6 +58,11 @@ def get_repository(user: dict = Depends(get_current_user)) -> Iterator[QuirkoRep
         raise
     finally:
         conn.close()
+
+
+def get_repository(user: dict = Depends(get_current_user)) -> Iterator[QuirkoRepository]:
+    with open_user_repository(user["id"]) as repo:
+        yield repo
 
 
 def get_ai_provider() -> AIProvider:

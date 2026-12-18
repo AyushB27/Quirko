@@ -85,6 +85,34 @@ def test_signup_signin_signout_and_cross_user_isolation(tmp_path, monkeypatch) -
         assert out.status_code == 204
         assert client.get("/api/auth/me", headers=headers_a).status_code == 401
 
+        # Demo entry issues a valid session without registration, preloads OSI idempotently, and stays isolated
+        demo_res = client.post("/api/auth/demo")
+        assert demo_res.status_code == 200
+        assert demo_res.json()["user"]["is_demo"] is True
+        demo_token = demo_res.json()["token"]
+        demo_headers = {"Authorization": f"Bearer {demo_token}"}
+        demo_me = client.get("/api/auth/me", headers=demo_headers)
+        assert demo_me.status_code == 200
+        assert demo_me.json()["email"] == "demo@quirko.app"
+        assert demo_me.json()["is_demo"] is True
+
+        demo_spaces = client.get("/api/spaces", headers=demo_headers).json()
+        assert len(demo_spaces) == 1
+        assert demo_spaces[0]["title"] == "Understanding the OSI Reference Model"
+        assert demo_spaces[0]["subject"] == "Computer Networks"
+        assert demo_spaces[0]["concept_count"] == 7
+
+        # Repeated demo login does not duplicate spaces or concepts
+        demo_res_2 = client.post("/api/auth/demo")
+        assert demo_res_2.status_code == 200
+        demo_headers_2 = {"Authorization": f"Bearer {demo_res_2.json()['token']}"}
+        demo_spaces_2 = client.get("/api/spaces", headers=demo_headers_2).json()
+        assert len(demo_spaces_2) == 1
+        assert demo_spaces_2[0]["concept_count"] == 7
+
+        # Regular User B still sees zero spaces
+        assert client.get("/api/spaces", headers=headers_b).json() == []
+
     get_settings.cache_clear()
 
 

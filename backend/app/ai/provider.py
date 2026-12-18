@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
 from typing import Any, Protocol
+
+logger = logging.getLogger(__name__)
 
 
 class AIProvider(Protocol):
@@ -34,10 +37,17 @@ class GeminiAIProvider:
         from google import genai
         from google.genai import types
 
-        self._client = genai.Client(api_key=api_key)
+        self._client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=12_000,
+                retry_options=types.HttpRetryOptions(attempts=2),
+            ),
+        )
         self._types = types
         self._chat_model = chat_model
         self._embedding_model = embedding_model
+        self._fallback = LocalFallbackAIProvider()
 
     def generate_json(
         self,
@@ -53,32 +63,46 @@ class GeminiAIProvider:
             response_mime_type="application/json",
             temperature=temperature,
         )
-        response = self._client.models.generate_content(
-            model=self._chat_model,
-            contents=prompt,
-            config=config,
-        )
-        raw = (response.text or "{}").strip()
-        return _parse_json_object(raw)
+        try:
+            response = self._client.models.generate_content(
+                model=self._chat_model,
+                contents=prompt,
+                config=config,
+            )
+            raw = (response.text or "{}").strip()
+            return _parse_json_object(raw)
+        except Exception as exc:
+            logger.warning("Gemini generate_json (%s) unavailable (%s); falling back locally.", task, exc)
+            return self._fallback.generate_json(
+                task=task,
+                prompt=prompt,
+                system_instruction=system_instruction,
+                context=context,
+                temperature=temperature,
+            )
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
         try:
-            result = self._client.models.embed_content(
-                model=self._embedding_model,
-                contents=texts,
-            )
-        except Exception as exc:
-            if "NOT_FOUND" in str(exc) and self._embedding_model != "gemini-embedding-001":
+            try:
                 result = self._client.models.embed_content(
-                    model="gemini-embedding-001",
+                    model=self._embedding_model,
                     contents=texts,
                 )
-            else:
-                raise
-        embeddings = getattr(result, "embeddings", None) or []
-        return [list(emb.values) for emb in embeddings]
+            except Exception as exc:
+                if "NOT_FOUND" in str(exc) and self._embedding_model != "gemini-embedding-001":
+                    result = self._client.models.embed_content(
+                        model="gemini-embedding-001",
+                        contents=texts,
+                    )
+                else:
+                    raise
+            embeddings = getattr(result, "embeddings", None) or []
+            return [list(emb.values) for emb in embeddings]
+        except Exception as exc:
+            logger.warning("Gemini embed_texts unavailable (%s); falling back locally.", exc)
+            return self._fallback.embed_texts(texts)
 
 
 class LocalFallbackAIProvider:
@@ -300,11 +324,11 @@ class LocalFallbackAIProvider:
             ),
             "options": None,
             "rubric": {
-                "key_points": [kw for kw in re.findall(r"[A-Za-z0-9-]{4,}", summary)[:5]],
+                "key_points": _extract_keywords(summary),
                 "concept_name": concept_name,
                 "confused_with_id": confused_id,
                 "confused_with_name": confused_name,
-                "confused_keywords": [kw for kw in re.findall(r"[A-Za-z0-9-]{4,}", confused_summary)[:5]],
+                "confused_keywords": _extract_keywords(confused_summary),
             },
         }
 
@@ -317,10 +341,17 @@ class LocalFallbackAIProvider:
 
         matched_own = sum(1 for kw in key_points if kw in answer)
         matched_confused = sum(1 for kw in confused_keywords if kw in answer)
-        mentions_confused_name = bool(confused_name and confused_name in answer and "differ" not in answer and "unlike" not in answer)
+        has_contrast = any(
+            marker in answer
+            for marker in ("differ", "unlike", "whereas", "while", "instead", "rather than", "vs", "compared")
+        )
+        mentions_confused_name = bool(confused_name and confused_name in answer and not has_contrast)
 
         own_ratio = matched_own / max(len(key_points), 1)
-        if confused_id and (mentions_confused_name or (matched_confused > matched_own and own_ratio < 0.5)):
+        if confused_id and (
+            (mentions_confused_name and own_ratio < 0.4)
+            or (matched_confused > matched_own and own_ratio < 0.4)
+        ):
             return {
                 "is_correct": False,
                 "score": 0.2,
@@ -333,7 +364,7 @@ class LocalFallbackAIProvider:
                 ),
             }
 
-        if own_ratio >= 0.45:
+        if own_ratio >= 0.4:
             return {
                 "is_correct": True,
                 "score": round(min(1.0, 0.65 + 0.35 * own_ratio), 2),
@@ -372,3 +403,23 @@ def _parse_json_object(raw: str) -> dict[str, Any]:
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
     return json.loads(cleaned)
+
+
+_STOPWORDS = {
+    "about", "across", "between", "controls", "ensures", "handles",
+    "into", "layers", "layer", "provides", "single", "their", "through",
+    "using", "while", "within", "without",
+}
+
+
+def _extract_keywords(text: str) -> list[str]:
+    tokens = re.findall(r"[A-Za-z0-9-]{2,}", text.lower())
+    filtered: list[str] = []
+    for tok in tokens:
+        if tok in _STOPWORDS or len(tok) < 2:
+            continue
+        if len(tok) < 4 and tok not in {"ip", "tcp", "udp", "mac", "dns", "crc", "osi", "wal"}:
+            continue
+        if tok not in filtered:
+            filtered.append(tok)
+    return filtered[:6] or tokens[:5]

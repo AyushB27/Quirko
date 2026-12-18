@@ -34,7 +34,9 @@ interface DashboardPageProps {
   outline: OutlineResponse | null;
   spaces: SpaceResponse[];
   loading: boolean;
-  onLaunchAcidDemo: () => void;
+  isDemo?: boolean;
+  onLaunchOsiDemo: () => void;
+  onResetDemo?: () => void;
   onOpenMyLearning: () => void;
   onStudyConcept: (concept: ConceptOut) => void;
   onRecallConcept: (concept: ConceptOut) => void;
@@ -47,7 +49,9 @@ export function DashboardPage({
   outline,
   spaces,
   loading,
-  onLaunchAcidDemo,
+  isDemo = false,
+  onLaunchOsiDemo,
+  onResetDemo,
   onOpenMyLearning,
   onStudyConcept,
   onRecallConcept,
@@ -83,11 +87,11 @@ export function DashboardPage({
               <TactileButton
                 type="button"
                 disabled={loading}
-                onClick={onLaunchAcidDemo}
+                onClick={onLaunchOsiDemo}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl clay-btn-tangerine font-bold text-sm disabled:opacity-60"
               >
                 <FlaskConical className="h-4 w-4" />
-                {loading ? "Preparing Demo..." : "Launch DBMS: Transactions & ACID Demo"}
+                {loading ? "Preparing Demo..." : "Launch OSI Reference Model Demo"}
               </TactileButton>
               <TactileButton
                 type="button"
@@ -147,9 +151,17 @@ export function DashboardPage({
             <QuirkMascot expression={mascotExpression} prop="none" size={88} />
           </div>
           <div className="space-y-1.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#5846D6]">
-              {dashboard.space.subject}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#5846D6]">
+                {dashboard.space.subject}
+              </p>
+              {isDemo && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#FFB45D]/25 border border-[#FFB45D]/60 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#8E4F07]">
+                  <FlaskConical className="h-3 w-3" />
+                  Interactive Demo Account
+                </span>
+              )}
+            </div>
             <h3 className="text-2xl font-extrabold text-[#17182B]">
               {dashboard.active_interventions.length > 0
                 ? "Let’s untangle a tricky concept together"
@@ -189,6 +201,16 @@ export function DashboardPage({
             <BookOpen className="h-4 w-4 text-[#777586]" />
             Manage Material
           </TactileButton>
+          {isDemo && onResetDemo && (
+            <TactileButton
+              type="button"
+              disabled={loading}
+              onClick={onResetDemo}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#FFB45D]/70 bg-[#FFF2D9] text-[#8E4F07] text-xs font-bold hover:bg-[#ffe8bf] disabled:opacity-50"
+            >
+              {loading ? "Restoring..." : "Restore Initial Demo"}
+            </TactileButton>
+          )}
         </div>
       </motion.section>
 
@@ -216,34 +238,100 @@ export function DashboardPage({
             <ClayPuzzleIllustration size={52} />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {dashboard.active_interventions.map((inv) => (
-              <InteractiveCard
-                key={inv.id}
-                className="rounded-2xl border border-[#F0DCB8] bg-white p-4 flex flex-col justify-between gap-3 shadow-xs"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-sm text-[#17182B]">
-                      {inv.concept_name}
-                      {inv.confused_with_name ? ` vs. ${inv.confused_with_name}` : ""}
-                    </span>
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#9B8CFF]/15 text-[#5846D6] font-semibold">
-                      {inv.diagnosis_category.replace(/_/g, " ")}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#777586]">{inv.evidence_summary}</p>
-                </div>
-                <TactileButton
-                  type="button"
-                  onClick={() => onOpenIntervention(inv)}
-                  className="self-start inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl clay-btn-tangerine text-xs font-bold"
+          <div
+            className={`grid grid-cols-1 gap-4 ${
+              dashboard.active_interventions.length > 1 ? "xl:grid-cols-2" : ""
+            }`}
+          >
+            {dashboard.active_interventions.map((inv) => {
+              const rows = inv.intervention_payload?.comparison_rows ?? [];
+              const cols =
+                rows.length > 0
+                  ? Object.keys(rows[0])
+                      .filter((c) => c !== "common_trap")
+                      .slice(0, 3)
+                  : [];
+              const showInlinePreview =
+                dashboard.active_interventions.length === 1 && rows.length > 0 && cols.length > 0;
+
+              return (
+                <InteractiveCard
+                  key={inv.id}
+                  className="rounded-2xl border border-[#F0DCB8] bg-white p-5 shadow-xs"
                 >
-                  Open {TECHNIQUE_LABELS[inv.recommended_technique]?.name ?? "Comparison"}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </TactileButton>
-              </InteractiveCard>
-            ))}
+                  <div
+                    className={
+                      showInlinePreview
+                        ? "grid grid-cols-1 lg:grid-cols-[0.95fr_1.05fr] gap-5 items-center"
+                        : "flex flex-col justify-between gap-3"
+                    }
+                  >
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display font-extrabold text-base text-[#17182B]">
+                            {inv.concept_name}
+                            {inv.confused_with_name ? ` vs. ${inv.confused_with_name}` : ""}
+                          </span>
+                          <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#9B8CFF]/15 text-[#5846D6] font-bold">
+                            {inv.diagnosis_category.replace(/_/g, " ")}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed text-[#5D5B6C]">
+                          {inv.evidence_summary}
+                        </p>
+                      </div>
+
+                      <TactileButton
+                        type="button"
+                        onClick={() => onOpenIntervention(inv)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl clay-btn-tangerine text-xs font-extrabold"
+                      >
+                        Open {TECHNIQUE_LABELS[inv.recommended_technique]?.name ?? "Comparison"}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </TactileButton>
+                    </div>
+
+                    {showInlinePreview && (
+                      <div className="overflow-x-auto rounded-xl border border-[#E2DFD7] bg-[#FAF9F6]">
+                        <table className="w-full table-fixed text-left text-[11px]">
+                          <thead className="bg-[#17182B] text-[#FFF2D9]">
+                            <tr>
+                              {cols.map((col) => (
+                                <th
+                                  key={col}
+                                  className="px-3 py-2 font-semibold capitalize break-words"
+                                >
+                                  {col.replace(/_/g, " ")}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#ECE9E0] bg-white">
+                            {rows.slice(0, 2).map((row, idx) => (
+                              <tr key={idx} className={idx % 2 === 1 ? "bg-[#FAF9F6]" : ""}>
+                                {cols.map((col, colIdx) => (
+                                  <td
+                                    key={col}
+                                    className={`px-3 py-2 align-top break-words leading-relaxed ${
+                                      colIdx === 0
+                                        ? "font-bold text-[#17182B]"
+                                        : "text-[#25243A]"
+                                    }`}
+                                  >
+                                    {row[col]}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </InteractiveCard>
+              );
+            })}
           </div>
         </motion.section>
       )}
@@ -321,11 +409,12 @@ export function DashboardPage({
             <CheckCircle2 className="h-5 w-5 text-[#3EB98E]" />
           </div>
 
-          <div className="space-y-3">
-            <div className="flex items-baseline justify-between">
-              <span className="text-xs font-semibold text-[#777586]">Space Retention</span>
-              <span className="text-xl font-extrabold text-[#12684B]">
-                <AnimatedNumber value={masteryPct} suffix="%" />
+          <div className="space-y-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-xs font-semibold text-[#777586]">Concepts Retained</span>
+              <span className="text-lg font-extrabold text-[#12684B]">
+                <AnimatedNumber value={retainedCount} /> of {totalConcepts} (
+                <AnimatedNumber value={masteryPct} suffix="%" />)
               </span>
             </div>
             <div className="h-3 rounded-full bg-[#EFECE4] overflow-hidden p-0.5">
@@ -336,6 +425,9 @@ export function DashboardPage({
                 className="h-full rounded-full bg-gradient-to-r from-[#70D6B2] to-[#3EB98E]"
               />
             </div>
+            <p className="text-[11px] text-[#777586]">
+              Verified through independent unassisted recall
+            </p>
           </div>
 
           <dl className="grid grid-cols-2 gap-3 text-xs">

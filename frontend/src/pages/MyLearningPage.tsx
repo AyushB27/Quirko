@@ -27,7 +27,7 @@ interface MyLearningPageProps {
   onSelectSpace: (spaceId: string) => Promise<void>;
   onSpaceCreated: (space: SpaceResponse) => Promise<void>;
   onOutlineUpdated: (outline: OutlineResponse) => void;
-  onLaunchAcidDemo: () => Promise<void>;
+  onLaunchOsiDemo: () => Promise<void>;
   onStudyConcept: (concept: ConceptOut) => void;
 }
 
@@ -38,7 +38,7 @@ export function MyLearningPage({
   onSelectSpace,
   onSpaceCreated,
   onOutlineUpdated,
-  onLaunchAcidDemo,
+  onLaunchOsiDemo,
   onStudyConcept,
 }: MyLearningPageProps) {
   const [spaceTitle, setSpaceTitle] = useState("");
@@ -287,11 +287,11 @@ export function MyLearningPage({
           <TactileButton
             type="button"
             disabled={busy}
-            onClick={onLaunchAcidDemo}
+            onClick={onLaunchOsiDemo}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFF2D9] border border-[#FFB45D]/60 text-xs font-bold text-[#8E4F07] hover:bg-[#ffe8bf]"
           >
             <FlaskConical className="h-3.5 w-3.5" />
-            Seed DBMS ACID Demo
+            Load OSI Reference Model Demo
           </TactileButton>
         </div>
 

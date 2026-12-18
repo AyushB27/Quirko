@@ -92,6 +92,9 @@ class QuirkoRepository:
         ).fetchone()
         return self._space_row(row) if row else None
 
+    def delete_space(self, space_id: str) -> None:
+        self.conn.execute("DELETE FROM learning_spaces WHERE id = ?", (space_id,))
+
     @staticmethod
     def _space_row(row: sqlite3.Row) -> dict:
         return {
@@ -438,6 +441,30 @@ class QuirkoRepository:
             "validation_status": validation_status,
             "payload": payload,
             "created_at": now,
+        }
+
+    def get_latest_artifact(self, concept_id: str) -> dict | None:
+        row = self.conn.execute(
+            """
+            SELECT * FROM generated_artifacts
+            WHERE concept_id = ?
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT 1
+            """,
+            (concept_id,),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": row["id"],
+            "concept_id": row["concept_id"],
+            "technique": row["technique"],
+            "theme": row["theme"],
+            "complexity": row["complexity"],
+            "validation_status": row["validation_status"],
+            "critic_notes": None,
+            "payload": json.loads(row["payload_json"]),
+            "created_at": row["created_at"],
         }
 
     def get_technique_stats(self, space_id: str) -> dict[Technique, TechniqueStatsRecord]:

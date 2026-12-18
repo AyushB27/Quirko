@@ -103,6 +103,7 @@ export interface RecommendationOut {
   reason: string;
   ranked: TechniqueScoreOut[];
   active_diagnosis: DebuggerInterventionOut | null;
+  latest_artifact?: ArtifactResponse | null;
 }
 
 export interface SourceFact {

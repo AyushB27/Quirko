@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 
 export type QuirkExpression =
   | "curious"
@@ -44,6 +44,7 @@ export function QuirkMascot({
 }: QuirkMascotProps) {
   const uid = useId().replace(/:/g, "");
   const [winking, setWinking] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
   const motionPreset = EXPRESSION_MOTION[expression];
   const isSparking =
     prop === "sparks" || expression === "excited" || expression === "celebrating";
@@ -58,30 +59,38 @@ export function QuirkMascot({
     <motion.div
       onClick={triggerPlayfulWink}
       onHoverStart={triggerPlayfulWink}
-      whileHover={interactive ? { scale: 1.08, rotate: 3 } : undefined}
-      whileTap={interactive ? { scale: 0.92, rotate: -4 } : undefined}
+      whileHover={interactive && !prefersReducedMotion ? { scale: 1.08, rotate: 3 } : undefined}
+      whileTap={interactive && !prefersReducedMotion ? { scale: 0.92, rotate: -4 } : undefined}
       className={`inline-flex items-center justify-center select-none shrink-0 ${
         interactive ? "cursor-pointer" : ""
       } ${className}`}
       style={{ width: size, height: size }}
-      initial={animateOnMount ? { opacity: 0, scale: 0.86, y: 8 } : false}
-      animate={{
-        opacity: 1,
-        scale: motionPreset.scale,
-        rotate: motionPreset.rotate,
-        y: motionPreset.y,
-      }}
-      transition={{
-        opacity: { duration: 0.22 },
-        scale: { type: "spring", stiffness: 320, damping: 18 },
-        rotate: { type: "spring", stiffness: 220, damping: 16 },
-        y: {
-          duration: expression === "celebrating" || expression === "excited" ? 0.65 : 2.8,
-          repeat: Infinity,
-          repeatType: "mirror",
-          ease: "easeInOut",
-        },
-      }}
+      initial={animateOnMount && !prefersReducedMotion ? { opacity: 0, scale: 0.86, y: 8 } : false}
+      animate={
+        prefersReducedMotion
+          ? { opacity: 1, scale: 1, rotate: 0, y: 0 }
+          : {
+              opacity: 1,
+              scale: motionPreset.scale,
+              rotate: motionPreset.rotate,
+              y: motionPreset.y,
+            }
+      }
+      transition={
+        prefersReducedMotion
+          ? { duration: 0.01 }
+          : {
+              opacity: { duration: 0.22 },
+              scale: { type: "spring", stiffness: 320, damping: 18 },
+              rotate: { type: "spring", stiffness: 220, damping: 16 },
+              y: {
+                duration: expression === "celebrating" || expression === "excited" ? 0.65 : 2.8,
+                repeat: Infinity,
+                repeatType: "mirror",
+                ease: "easeInOut",
+              },
+            }
+      }
       aria-label={`Quirk mascot (${expression})`}
       role="img"
     >
@@ -121,9 +130,17 @@ export function QuirkMascot({
         {/* Sparkle rays when excited / celebrating / generating */}
         {isSparking && (
           <motion.g
-            initial={{ opacity: 0.4, scale: 0.9 }}
-            animate={{ opacity: [0.6, 1, 0.6], scale: [0.95, 1.08, 0.95] }}
-            transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+            initial={prefersReducedMotion ? false : { opacity: 0.4, scale: 0.9 }}
+            animate={
+              prefersReducedMotion
+                ? { opacity: 1, scale: 1 }
+                : { opacity: [0.6, 1, 0.6], scale: [0.95, 1.08, 0.95] }
+            }
+            transition={
+              prefersReducedMotion
+                ? { duration: 0.01 }
+                : { duration: 1.4, repeat: Infinity, ease: "easeInOut" }
+            }
           >
             <path
               d="M21 29L22.7 33.3L27 35L22.7 36.7L21 41L19.3 36.7L15 35L19.3 33.3L21 29Z"

@@ -96,25 +96,38 @@ export function LearningStudioPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setLiveIntervention(activeIntervention);
-  }, [activeIntervention]);
+    if (activeIntervention && selectedConcept && activeIntervention.concept_id === selectedConcept.id) {
+      setLiveIntervention(activeIntervention);
+    } else {
+      setLiveIntervention((prev) =>
+        prev && selectedConcept && prev.concept_id === selectedConcept.id ? prev : null
+      );
+    }
+  }, [activeIntervention, selectedConcept?.id]);
 
   useEffect(() => {
     if (!selectedConcept) return;
     let mounted = true;
+    const conceptId = selectedConcept.id;
+    const matchingPropIntervention =
+      activeIntervention && activeIntervention.concept_id === conceptId
+        ? activeIntervention
+        : null;
     setArtifact(null);
     setQuestion(null);
     setEvalResult(null);
     setErrorMsg(null);
+    setLiveIntervention(matchingPropIntervention);
     api
-      .recommendTechnique(selectedConcept.id)
+      .recommendTechnique(conceptId)
       .then((rec) => {
         if (!mounted) return;
         setRecommendation(rec);
         setTechnique(rec.recommended);
-        if (rec.active_diagnosis) {
-          setLiveIntervention(rec.active_diagnosis);
+        if (rec.latest_artifact) {
+          setArtifact(rec.latest_artifact);
         }
+        setLiveIntervention(rec.active_diagnosis ?? null);
       })
       .catch((err) => {
         if (mounted) {
@@ -135,7 +148,7 @@ export function LearningStudioPage({
             Learning Studio is waiting for material
           </h3>
           <p className="text-sm text-[#777586]">
-            Visit <strong>My Learning</strong> to ingest notes or seed the DBMS ACID demo first.
+            Visit <strong>Subjects</strong> to ingest notes or load the OSI Reference Model demo first.
           </p>
         </div>
       </div>
@@ -143,8 +156,14 @@ export function LearningStudioPage({
   }
 
   const currentConcept = selectedConcept ?? concepts[0];
+  const matchingIntervention =
+    liveIntervention &&
+    liveIntervention.status === "open" &&
+    liveIntervention.concept_id === currentConcept.id
+      ? liveIntervention
+      : null;
 
-  const mascotExpression: QuirkExpression = liveIntervention
+  const mascotExpression: QuirkExpression = matchingIntervention
     ? "thinking"
     : evalResult
       ? evalResult.is_correct
@@ -324,9 +343,9 @@ export function LearningStudioPage({
           <Lightbulb className="h-3.5 w-3.5" />
           Learning Debugger
         </span>
-        {liveIntervention && liveIntervention.status === "open" ? (
+        {matchingIntervention ? (
           <p className="text-xs text-[#8E4F07] leading-relaxed font-medium">
-            Active intervention open ({liveIntervention.diagnosis_category.replace(/_/g, " ")}).
+            Active intervention open ({matchingIntervention.diagnosis_category.replace(/_/g, " ")}).
             Complete the unassisted check in the center workspace to resolve.
           </p>
         ) : (
@@ -427,10 +446,10 @@ export function LearningStudioPage({
 
           {/* Learning Debugger Intervention (when triggered) */}
           <AnimatePresence>
-            {liveIntervention && liveIntervention.status === "open" && (
+            {matchingIntervention && (
               <DebuggerPanel
-                key={liveIntervention.id}
-                intervention={liveIntervention}
+                key={matchingIntervention.id}
+                intervention={matchingIntervention}
                 onResolved={async (res) => {
                   if (res.is_correct && res.score >= 0.65) {
                     setLiveIntervention(null);
@@ -449,8 +468,8 @@ export function LearningStudioPage({
             transition={{ duration: 0.2 }}
             className="rounded-3xl clay-card p-6 space-y-5"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row xl:flex-col 2xl:flex-row sm:items-center xl:items-start 2xl:items-center justify-between gap-4">
+              <div className="flex flex-col sm:flex-row xl:flex-col 2xl:flex-row items-start sm:items-center xl:items-start 2xl:items-center gap-4">
                 <div className="rounded-2xl bg-[#FFF2D9] p-2 border border-[#FFE1AD] shrink-0">
                   <QuirkMascot
                     expression={mascotExpression}
@@ -458,7 +477,7 @@ export function LearningStudioPage({
                     size={68}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 mb-1">
                     <span className="text-xs font-bold text-[#5846D6]">
                       {currentConcept.concept_type.replace(/_/g, " ")}
@@ -476,7 +495,7 @@ export function LearningStudioPage({
               <p className="text-xs font-bold text-[#777586]">
                 Choose a learning technique
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 2xl:grid-cols-4 gap-2.5">
                 {LIVE_TECHNIQUES.map(({ id, icon: Icon }) => {
                   const isSelected = technique === id;
                   const isRecommended = recommendation?.recommended === id;
@@ -487,15 +506,15 @@ export function LearningStudioPage({
                       whileHover={{ y: -2 }}
                       whileTap={{ scale: 0.97 }}
                       onClick={() => setTechnique(id)}
-                      className={`relative rounded-2xl p-3 text-left border transition cursor-pointer ${
+                      className={`relative min-w-0 rounded-2xl p-3 text-left border transition cursor-pointer ${
                         isSelected
                           ? "bg-[#FFF8EC] border-[#FFB45D] shadow-xs"
                           : "bg-[#FAF9F6] border-[#ECE9E0] hover:border-[#D3CFC4]"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1 mb-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                         <Icon
-                          className={`h-4 w-4 ${isSelected ? "text-[#8E4F07]" : "text-[#9B8CFF]"}`}
+                          className={`h-4 w-4 shrink-0 ${isSelected ? "text-[#8E4F07]" : "text-[#9B8CFF]"}`}
                         />
                         {isRecommended && (
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#70D6B2]/25 text-[#12684B]">
@@ -518,10 +537,10 @@ export function LearningStudioPage({
                     key={id}
                     aria-disabled="true"
                     title="Planned for Phase 2"
-                    className="rounded-2xl p-3 text-left border border-dashed border-[#DFDDD4] bg-[#F6F5F2]/70 opacity-65"
+                    className="min-w-0 rounded-2xl p-3 text-left border border-dashed border-[#DFDDD4] bg-[#F6F5F2]/70 opacity-65"
                   >
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <Icon className="h-4 w-4 text-[#777586]" />
+                    <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+                      <Icon className="h-4 w-4 shrink-0 text-[#777586]" />
                       <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E7E4DC] text-[#777586]">
                         Soon
                       </span>

@@ -1,4 +1,4 @@
-"""End-to-end API tests for ingestion, grounded Core-6 generation, and ACID Debugger loop."""
+"""End-to-end API tests for ingestion, grounded Core-6 generation, and OSI Debugger loop."""
 
 from fastapi.testclient import TestClient
 
@@ -81,23 +81,52 @@ def test_manual_ingestion_and_outline_edit(tmp_path, monkeypatch) -> None:
     get_settings.cache_clear()
 
 
-def test_acid_demo_end_to_end_debugger_intervention_and_resolution(tmp_path, monkeypatch) -> None:
+def test_osi_demo_end_to_end_debugger_intervention_and_resolution(tmp_path, monkeypatch) -> None:
     with _make_client(tmp_path, monkeypatch) as client:
-        demo_res = client.post("/api/spaces/demo-acid")
+        demo_res = client.post("/api/spaces/demo-osi")
         assert demo_res.status_code == 200
         demo = demo_res.json()
         space_id = demo["space"]["id"]
-        concepts = {c["name"]: c for c in demo["outline"]["concepts"]}
-        atomicity = concepts["Atomicity"]
-        isolation = concepts["Isolation"]
+        assert demo["space"]["subject"] == "Computer Networks"
+        assert demo["space"]["title"] == "Understanding the OSI Reference Model"
 
-        # 1. Recommendation & Grounded Studio Generation
-        rec_res = client.get(f"/api/concepts/{atomicity['id']}/recommend")
-        assert rec_res.status_code == 200
-        assert rec_res.json()["recommended"] == "analogy"
+        concepts = {c["name"]: c for c in demo["outline"]["concepts"]}
+        expected_layers = {
+            "Application Layer",
+            "Presentation Layer",
+            "Session Layer",
+            "Transport Layer",
+            "Network Layer",
+            "Data Link Layer",
+            "Physical Layer",
+        }
+        assert set(concepts.keys()) == expected_layers
+        assert len(demo["outline"]["edges"]) >= 8
+
+        # Idempotent re-seed does not duplicate spaces or concepts
+        demo_res_again = client.post("/api/spaces/demo-osi")
+        assert demo_res_again.status_code == 200
+        assert len(client.get("/api/spaces").json()) == 1
+        assert len(demo_res_again.json()["outline"]["concepts"]) == 7
+
+        network = concepts["Network Layer"]
+        transport = concepts["Transport Layer"]
+        application = concepts["Application Layer"]
+        assert network["state"] == "struggling"
+
+        # 1. Recommendation & Pre-seeded Mnemonic + Grounded Studio Generation
+        rec_app = client.get(f"/api/concepts/{application['id']}/recommend")
+        assert rec_app.status_code == 200
+        assert rec_app.json()["latest_artifact"] is not None
+        assert "All People Seem To Need Data Processing" in rec_app.json()["latest_artifact"]["payload"]["title"]
+
+        rec_net = client.get(f"/api/concepts/{network['id']}/recommend")
+        assert rec_net.status_code == 200
+        assert rec_net.json()["recommended"] == "comparison_table"
+        assert rec_net.json()["active_diagnosis"] is not None
 
         gen_res = client.post(
-            f"/api/concepts/{atomicity['id']}/generate",
+            f"/api/concepts/{transport['id']}/generate",
             json={"technique": "absurd_story", "theme": "comedy_absurd"},
         )
         assert gen_res.status_code == 200
@@ -106,64 +135,28 @@ def test_acid_demo_end_to_end_debugger_intervention_and_resolution(tmp_path, mon
         assert len(artifact["payload"]["source_facts"]) >= 1
         assert artifact["payload"]["analogy_limitations"]
 
-        # 2. Generate MCQ and intentionally confuse Atomicity with Isolation twice
-        q1_res = client.post(
-            f"/api/concepts/{atomicity['id']}/questions",
-            json={"question_type": "mcq", "is_unassisted": True},
-        )
-        assert q1_res.status_code == 200
-        q1 = q1_res.json()
-        isolation_distractor = next(opt for opt in q1["options"] if "concurrent" in opt.lower() or "2pl" in opt.lower())
-
-        sub1 = client.post(
-            f"/api/questions/{q1['id']}/submit",
-            json={
-                "answer_text": isolation_distractor,
-                "confidence": "low",
-                "technique_used_before": "absurd_story",
-            },
-        )
-        assert sub1.status_code == 200
-        assert not sub1.json()["is_correct"]
-        assert sub1.json()["confused_with_concept_id"] == isolation["id"]
-        assert sub1.json()["debugger_intervention"] is None
-
-        # Second confusion via Feynman teach-back describing Isolation instead of Atomicity
-        feynman_res = client.post(
-            f"/api/concepts/{atomicity['id']}/feynman",
-            json={
-                "explanation_text": (
-                    "Isolation prevents concurrent transactions from reading intermediate uncommitted "
-                    "state using Two-Phase Locking or MVCC."
-                ),
-                "confidence": "medium",
-                "technique_used_before": "absurd_story",
-            },
-        )
-        assert feynman_res.status_code == 200
-        eval2 = feynman_res.json()
-        assert not eval2["is_correct"]
-        assert eval2["error_category"] == "concept_confusion"
-        assert eval2["updated_mastery"]["state"] == "struggling"
-
-        intervention = eval2["debugger_intervention"]
-        assert intervention is not None
+        # 2. Seeded Dashboard & Knowledge Map show active Network <-> Transport confusion
+        dash_before = client.get(f"/api/spaces/{space_id}/dashboard").json()
+        assert len(dash_before["active_interventions"]) == 1
+        assert len(dash_before["due_concepts"]) >= 1
+        intervention = dash_before["active_interventions"][0]
         assert intervention["diagnosis_category"] == "concept_confusion"
         assert intervention["recommended_technique"] == "comparison_table"
+        assert intervention["confused_with_concept_id"] == transport["id"]
         assert len(intervention["intervention_payload"]["comparison_rows"]) >= 1
         assert intervention["verification_question"] is not None
 
-        # 3. Knowledge Map shows active confusion pair
         kmap = client.get(f"/api/spaces/{space_id}/knowledge-map").json()
         assert any(cp["status"] == "active" and cp["occurrence_count"] >= 2 for cp in kmap["confusion_pairs"])
 
-        # 4. Pass the unassisted verification question to resolve the intervention
+        # 3. Pass the unassisted verification question to resolve the intervention
         verif_res = client.post(
             f"/api/debugger/{intervention['id']}/verify",
             json={
                 "answer_text": (
-                    "Atomicity enforces all-or-nothing execution for a single transaction so partial "
-                    "operations commit together or roll back completely, unlike Isolation which controls concurrency."
+                    "The Network Layer handles logical IP addressing, packet forwarding, and routing "
+                    "across networks via routers, whereas the Transport Layer handles port numbers and "
+                    "end-to-end delivery via TCP and UDP."
                 ),
                 "confidence": "high",
             },
@@ -174,12 +167,18 @@ def test_acid_demo_end_to_end_debugger_intervention_and_resolution(tmp_path, mon
         assert verif["updated_mastery"]["state"] != "struggling"
         assert verif["updated_mastery"]["next_review_at"] is not None
 
-        # 5. Active interventions cleared & dashboard reports telemetry
+        # 4. Active interventions cleared & dashboard telemetry preserved
         active_dbg = client.get(f"/api/spaces/{space_id}/debugger/active").json()
         assert active_dbg == []
 
         dash = client.get(f"/api/spaces/{space_id}/dashboard").json()
         assert dash["space"]["id"] == space_id
-        assert len(dash["calibration_history"]) >= 3
-        assert len(dash["technique_stats"]) >= 1
+        assert len(dash["calibration_history"]) >= 6
+        assert len(dash["technique_stats"]) >= 3
+
+        # 5. Reset restores the initial active debugger intervention cleanly
+        reset_res = client.post("/api/spaces/demo-osi?reset=true")
+        assert reset_res.status_code == 200
+        active_after_reset = client.get(f"/api/spaces/{space_id}/debugger/active").json()
+        assert len(active_after_reset) == 1
     get_settings.cache_clear()
