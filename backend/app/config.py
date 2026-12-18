@@ -28,6 +28,31 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("QUIRKO_GEMINI_EMBEDDING_MODEL", "GEMINI_EMBEDDING_MODEL"),
     )
 
+    cloudflare_ai_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("QUIRKO_CLOUDFLARE_AI_ENABLED", "CLOUDFLARE_AI_ENABLED"),
+    )
+    cloudflare_account_id: str = Field(
+        default="",
+        validation_alias=AliasChoices("QUIRKO_CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID"),
+    )
+    cloudflare_api_token: str = Field(
+        default="",
+        validation_alias=AliasChoices("QUIRKO_CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN"),
+    )
+    cloudflare_text_model: str = Field(
+        default="@cf/meta/llama-3.1-8b-instruct",
+        validation_alias=AliasChoices("QUIRKO_CLOUDFLARE_TEXT_MODEL", "CLOUDFLARE_TEXT_MODEL"),
+    )
+    cloudflare_max_tokens: int = Field(
+        default=1400,
+        validation_alias=AliasChoices("QUIRKO_CLOUDFLARE_MAX_TOKENS", "CLOUDFLARE_MAX_TOKENS"),
+    )
+    cloudflare_timeout_seconds: float = Field(
+        default=30.0,
+        validation_alias=AliasChoices("QUIRKO_CLOUDFLARE_TIMEOUT_SECONDS", "CLOUDFLARE_TIMEOUT_SECONDS"),
+    )
+
     model_config = SettingsConfigDict(
         env_prefix="QUIRKO_",
         env_file=".env",

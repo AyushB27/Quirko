@@ -407,14 +407,14 @@ export function App() {
       ) : !user ? (
         <LandingPage onAuthenticated={handleAuthenticated} />
       ) : (
-        <div className="min-h-screen bg-[#F6F5F2] text-[#25243A] flex flex-col lg:flex-row pb-16 lg:pb-0">
+        <div className="min-h-screen bg-[#F6F5F2] text-[#25243A] flex flex-col lg:flex-row pb-20 lg:pb-0">
         {/* Desktop Persistent Midnight Navy Sidebar */}
         <aside className="hidden lg:flex lg:flex-col w-72 h-screen sticky top-0 bg-[#17182B] p-5 shrink-0 overflow-y-auto">
           {renderSidebarContent("desktop")}
         </aside>
 
         {/* Mobile/Tablet Header */}
-        <div className="lg:hidden bg-[#17182B] text-white px-4 py-3 flex items-center justify-between sticky top-0 z-40">
+        <div className="lg:hidden bg-[#17182B] text-white px-4 py-2.5 flex items-center justify-between sticky top-0 z-40">
           <div className="flex items-center gap-2.5">
             <QuirkoLogo size={30} />
             <span className="font-extrabold text-lg">Quirko</span>
@@ -422,6 +422,7 @@ export function App() {
           <button
             type="button"
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen((v) => !v)}
             className="p-2 rounded-lg bg-white/10 text-white"
           >
@@ -443,7 +444,9 @@ export function App() {
                 animate={{ x: 0 }}
                 exit={{ x: -280 }}
                 transition={{ type: "spring", stiffness: 340, damping: 30 }}
-                className="w-72 bg-[#17182B] p-5 h-full overflow-y-auto"
+                role="dialog"
+                aria-label="Navigation menu"
+                className="w-72 max-w-[88vw] bg-[#17182B] p-5 h-full overflow-y-auto"
               >
                 {renderSidebarContent("mobile")}
               </motion.div>
@@ -453,7 +456,7 @@ export function App() {
         </AnimatePresence>
 
         {/* Main Workspace Canvas */}
-        <main className="flex-1 min-w-0 p-5 sm:p-8 lg:p-10">
+        <main className="flex-1 min-w-0 w-full max-w-[1680px] p-4 sm:p-6 lg:p-8 xl:p-10">
           <header className="mb-7 flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-[#5846D6] mb-1">
@@ -572,7 +575,7 @@ export function App() {
         {/* Mobile Bottom Navigation */}
         <nav
           aria-label="Mobile navigation"
-          className="fixed bottom-0 inset-x-0 z-40 bg-[#17182B] border-t border-white/10 grid grid-cols-5 lg:hidden"
+          className="fixed bottom-0 inset-x-0 z-40 bg-[#17182B] border-t border-white/10 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] lg:hidden"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -582,7 +585,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium ${
+                className={`flex min-h-14 flex-col items-center justify-center py-2 text-[10px] font-medium ${
                   isActive ? "text-[#FFB45D]" : "text-[#BEB3FF]/75"
                 }`}
               >

@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   FileText,
   FlaskConical,
   FolderPlus,
@@ -60,6 +61,7 @@ export function MyLearningPage({
   const [processingLabel, setProcessingLabel] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
 
   async function handleCreateSpace(e: React.FormEvent) {
     e.preventDefault();
@@ -507,6 +509,19 @@ export function MyLearningPage({
       {/* Structured Topic Hierarchy */}
       {outline && (
         <section className="rounded-3xl clay-card p-6 space-y-5">
+          {outline.ingestion && (
+            <div className={`rounded-2xl border px-4 py-3 text-xs ${outline.ingestion.warnings.length ? "border-[#FFB45D]/60 bg-[#FFF8EA] text-[#8E4F07]" : "border-[#70D6B2]/55 bg-[#F2FCF8] text-[#12684B]"}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                <span>Ingestion {outline.ingestion.status.replaceAll("_", " ")}</span>
+                <span>{outline.ingestion.processed_pages}/{outline.ingestion.total_pages} pages · {outline.ingestion.chunk_count} source chunks</span>
+              </div>
+              {outline.ingestion.warnings.length > 0 && (
+                <ul className="mt-2 list-disc pl-4 space-y-1 font-medium">
+                  {outline.ingestion.warnings.slice(0, 3).map((warning) => <li key={warning}>{warning}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
           <div>
             <h3 className="text-lg font-extrabold text-[#17182B]">
               Topic Hierarchy ({outline.concepts.length} concepts · {outline.edges.length} links)
@@ -525,12 +540,15 @@ export function MyLearningPage({
                 (c) => (c.chapter_id ?? "default") === chapter.id || outline.chapters.length === 0
               );
               if (chapterConcepts.length === 0) return null;
+              const collapsed = Boolean(collapsedChapters[chapter.id]);
+              const sectionById = new Map((outline.sections ?? []).map((section) => [section.id, section]));
               return (
                 <div key={chapter.id} className="space-y-2.5">
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#5846D6]">
-                    {chapter.title}
-                  </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <button type="button" onClick={() => setCollapsedChapters((current) => ({ ...current, [chapter.id]: !collapsed }))} className="w-full flex items-center justify-between text-left text-xs font-extrabold uppercase tracking-wider text-[#5846D6] cursor-pointer">
+                    <span>{chapter.title}</span>
+                    <ChevronDown className={`h-4 w-4 transition-transform ${collapsed ? "-rotate-90" : ""}`} />
+                  </button>
+                  {!collapsed && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {chapterConcepts.map((concept) => (
                       <InteractiveCard
                         key={concept.id}
@@ -550,9 +568,13 @@ export function MyLearningPage({
                             ) : <span className="font-bold text-sm text-[#17182B]">{concept.name}</span>}
                             <StateBadge state={concept.state} />
                           </div>
+                          <div className="mb-1 flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-[#8B86A7]">
+                            {concept.section_id && sectionById.get(concept.section_id)?.title && <span>{sectionById.get(concept.section_id)?.title}</span>}
+                            {concept.page_start && <span>Pages {concept.page_start}{concept.page_end && concept.page_end !== concept.page_start ? `–${concept.page_end}` : ""}</span>}
+                          </div>
                           {editingConceptId !== concept.id && <p className="text-xs text-[#777586] leading-relaxed">{concept.summary}</p>}
                         </div>
-                        <div className="flex items-center justify-between pt-2.5 border-t border-[#ECE9E0] text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2.5 border-t border-[#ECE9E0] text-xs">
                           <motion.button
                             type="button"
                             whileTap={{ scale: 0.94 }}
@@ -582,7 +604,7 @@ export function MyLearningPage({
                         </div>
                       </InteractiveCard>
                     ))}
-                  </div>
+                  </div>}
                 </div>
               );
             })}

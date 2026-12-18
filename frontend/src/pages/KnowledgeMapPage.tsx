@@ -196,7 +196,7 @@ export function KnowledgeMapPage({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Interactive React Flow Graph */}
-        <div className="lg:col-span-2 rounded-3xl clay-card bg-[#FAF9F6] overflow-hidden h-[520px]">
+        <div className="lg:col-span-2 rounded-3xl clay-card bg-[#FAF9F6] overflow-hidden h-[420px] sm:h-[480px] lg:h-[520px]">
           <ReactFlow
             nodes={flowNodes}
             edges={flowEdges}

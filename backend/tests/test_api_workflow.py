@@ -11,6 +11,8 @@ def _make_client(tmp_path, monkeypatch) -> TestClient:
     monkeypatch.setenv("QUIRKO_DB_PATH", str(db_file))
     monkeypatch.setenv("QUIRKO_GEMINI_API_KEY", "")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("QUIRKO_CLOUDFLARE_AI_ENABLED", "false")
+    monkeypatch.setenv("CLOUDFLARE_AI_ENABLED", "false")
     get_settings.cache_clear()
     app = create_app()
     client = TestClient(app)

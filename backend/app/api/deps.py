@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from fastapi import Depends, Header, HTTPException
 import hashlib
 
+from app.ai.cloudflare import CloudflareConfigurationError
 from app.ai.provider import AIProvider, build_ai_provider
 from app.config import get_settings
 from app.db.database import create_connection, init_db
@@ -67,8 +68,17 @@ def get_repository(user: dict = Depends(get_current_user)) -> Iterator[QuirkoRep
 
 def get_ai_provider() -> AIProvider:
     settings = get_settings()
-    return build_ai_provider(
-        api_key=settings.gemini_api_key,
-        chat_model=settings.gemini_chat_model,
-        embedding_model=settings.gemini_embedding_model,
-    )
+    try:
+        return build_ai_provider(
+            api_key=settings.gemini_api_key,
+            chat_model=settings.gemini_chat_model,
+            embedding_model=settings.gemini_embedding_model,
+            cloudflare_enabled=settings.cloudflare_ai_enabled,
+            cloudflare_account_id=settings.cloudflare_account_id,
+            cloudflare_api_token=settings.cloudflare_api_token,
+            cloudflare_text_model=settings.cloudflare_text_model,
+            cloudflare_max_tokens=settings.cloudflare_max_tokens,
+            cloudflare_timeout_seconds=settings.cloudflare_timeout_seconds,
+        )
+    except CloudflareConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

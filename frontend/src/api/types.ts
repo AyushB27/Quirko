@@ -61,8 +61,13 @@ export interface ChapterOut {
 export interface ConceptOut {
   id: string;
   chapter_id: string | null;
+  section_id?: string | null;
+  parent_concept_id?: string | null;
   name: string;
   summary: string;
+  page_start?: number | null;
+  page_end?: number | null;
+  source_chunk_ids?: string[];
   concept_type: ConceptType;
   difficulty_prior: number;
   is_approved: boolean;
@@ -86,9 +91,36 @@ export interface EdgeOut {
 export interface OutlineResponse {
   space_id: string;
   chapters: ChapterOut[];
+  sections: DocumentSectionOut[];
   concepts: ConceptOut[];
   edges: EdgeOut[];
+  ingestion?: IngestionStatusOut | null;
   removed_cycle_edges: number;
+}
+
+export interface DocumentSectionOut {
+  id: string;
+  material_id: string;
+  space_id: string;
+  parent_id: string | null;
+  kind: "chapter" | "section" | "subsection";
+  title: string;
+  page_start: number | null;
+  page_end: number | null;
+  order_index: number;
+}
+
+export interface IngestionStatusOut {
+  material_id: string | null;
+  status: string;
+  total_pages: number;
+  processed_pages: number;
+  failed_pages: number[];
+  scanned_pages: number[];
+  extracted_sections: number;
+  chunk_count: number;
+  warnings: string[];
+  quality_score: number;
 }
 
 export interface TechniqueScoreOut {

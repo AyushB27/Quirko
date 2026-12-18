@@ -510,7 +510,7 @@ export function RecallCenterPage({
               {useHint && (
                 <span className="inline-flex items-center gap-1 text-[#8E4F07] font-semibold">
                   <Lightbulb className="h-3.5 w-3.5" />
-                  {activeConcept.summary}
+                  <span className="text-left text-clamp-3">{activeConcept.summary}</span>
                 </span>
               )}
             </div>

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.ai.generator import generate_grounded_artifact, generate_grounded_question
-from app.ai.ingestion import extract_text_from_bytes, ingest_material_and_extract_outline
+from app.ai.ingestion import extract_document_from_bytes, ingest_material_and_extract_outline
 from app.ai.pipeline import find_confused_partner, process_graded_submission
 from app.ai.provider import AIProvider
 from app.api.deps import get_ai_provider, get_repository
@@ -96,6 +96,7 @@ def ingest_text_material(
         title=req.title,
         source_type=req.source_type,
         raw_text=req.text,
+        document=extract_document_from_bytes(filename="notes.txt", data=req.text.encode("utf-8")),
     )
     outline["removed_cycle_edges"] = removed
     return outline
@@ -112,11 +113,12 @@ async def upload_file_material(
     space = _require_space(repo, space_id)
     raw_bytes = await file.read()
     try:
-        extracted = extract_text_from_bytes(filename=file.filename or "notes.txt", data=raw_bytes)
+        document = extract_document_from_bytes(filename=file.filename or "notes.txt", data=raw_bytes)
+        extracted = document.raw_text
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if len(extracted) < 20:
+    if len(extracted) < 20 and not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Uploaded file yielded insufficient text.")
 
     source_type = "pdf" if (file.filename or "").lower().endswith(".pdf") else "manual_text"
@@ -128,6 +130,7 @@ async def upload_file_material(
         title=title,
         source_type=source_type,
         raw_text=extracted,
+        document=document,
     )
     outline["removed_cycle_edges"] = removed
     return outline

@@ -48,6 +48,8 @@ class GeminiAIProvider:
         self._chat_model = chat_model
         self._embedding_model = embedding_model
         self._fallback = LocalFallbackAIProvider()
+        self.last_used_fallback = False
+        self.last_fallback_reason: str | None = None
 
     def generate_json(
         self,
@@ -58,6 +60,8 @@ class GeminiAIProvider:
         context: dict[str, Any] | None = None,
         temperature: float = 0.3,
     ) -> dict[str, Any]:
+        self.last_used_fallback = False
+        self.last_fallback_reason = None
         config = self._types.GenerateContentConfig(
             system_instruction=system_instruction,
             response_mime_type="application/json",
@@ -72,6 +76,8 @@ class GeminiAIProvider:
             raw = (response.text or "{}").strip()
             return _parse_json_object(raw)
         except Exception as exc:
+            self.last_used_fallback = True
+            self.last_fallback_reason = str(exc)
             logger.warning("Gemini generate_json (%s) unavailable (%s); falling back locally.", task, exc)
             return self._fallback.generate_json(
                 task=task,
@@ -386,8 +392,30 @@ class LocalFallbackAIProvider:
         }
 
 
-def build_ai_provider(*, api_key: str, chat_model: str, embedding_model: str) -> AIProvider:
-    """Return a live Gemini provider when an API key is configured, else local fallback."""
+def build_ai_provider(
+    *,
+    api_key: str = "",
+    chat_model: str = "gemini-4-hydrogen",
+    embedding_model: str = "gemini-embedding-001",
+    cloudflare_enabled: bool = False,
+    cloudflare_account_id: str = "",
+    cloudflare_api_token: str = "",
+    cloudflare_text_model: str = "@cf/meta/llama-3.1-8b-instruct",
+    cloudflare_max_tokens: int = 1400,
+    cloudflare_timeout_seconds: float = 30.0,
+) -> AIProvider:
+    """Select Cloudflare Workers AI when enabled, else Gemini if keyed, else local fallback."""
+    if cloudflare_enabled:
+        from app.ai.cloudflare import CloudflareAIProvider
+
+        return CloudflareAIProvider(
+            account_id=cloudflare_account_id,
+            api_token=cloudflare_api_token,
+            chat_model=cloudflare_text_model,
+            max_tokens=cloudflare_max_tokens,
+            timeout_seconds=cloudflare_timeout_seconds,
+        )
+
     resolved_key = (api_key or os.getenv("GEMINI_API_KEY") or "").strip()
     if resolved_key:
         return GeminiAIProvider(
@@ -396,6 +424,107 @@ def build_ai_provider(*, api_key: str, chat_model: str, embedding_model: str) ->
             embedding_model=embedding_model,
         )
     return LocalFallbackAIProvider()
+
+
+def build_provider_health(settings: Any, *, probe: bool = False) -> dict[str, Any]:
+    """Return accurate backend & AI provider availability without leaking credentials."""
+    from app.ai.cloudflare import (
+        CloudflareAIProvider,
+        CloudflareConfigurationError,
+        _run_async_sync,
+        get_runtime_state_snapshot,
+    )
+
+    cf_enabled = bool(getattr(settings, "cloudflare_ai_enabled", False))
+    cf_account = str(getattr(settings, "cloudflare_account_id", "") or "").strip()
+    cf_token = str(getattr(settings, "cloudflare_api_token", "") or "").strip()
+    cf_configured = bool(cf_account and cf_token)
+    cf_model = str(getattr(settings, "cloudflare_text_model", "") or "@cf/meta/llama-3.1-8b-instruct").strip()
+
+    if cf_enabled:
+        if not cf_configured:
+            return {
+                "backend_online": True,
+                "active_provider": "cloudflare",
+                "model": cf_model,
+                "cloudflare": {
+                    "enabled": True,
+                    "configured": False,
+                    "reachable": False,
+                    "quota_exhausted": False,
+                    "status": "misconfigured",
+                    "detail": "CLOUDFLARE_AI_ENABLED is true, but CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is missing.",
+                },
+                "local_fallback_active": False,
+            }
+
+        if probe:
+            try:
+                provider = CloudflareAIProvider(
+                    account_id=cf_account,
+                    api_token=cf_token,
+                    chat_model=cf_model,
+                    max_tokens=int(getattr(settings, "cloudflare_max_tokens", 1400)),
+                    timeout_seconds=float(getattr(settings, "cloudflare_timeout_seconds", 30.0)),
+                )
+                snapshot = _run_async_sync(provider.aprobe_health())
+            except CloudflareConfigurationError as exc:
+                snapshot = {
+                    "reachable": False,
+                    "quota_exhausted": False,
+                    "local_fallback_active": False,
+                    "status": "misconfigured",
+                    "detail": str(exc),
+                }
+        else:
+            snapshot = get_runtime_state_snapshot()
+
+        return {
+            "backend_online": True,
+            "active_provider": "cloudflare",
+            "model": cf_model,
+            "cloudflare": {
+                "enabled": True,
+                "configured": True,
+                "reachable": snapshot["reachable"],
+                "quota_exhausted": snapshot["quota_exhausted"],
+                "status": snapshot["status"],
+                "detail": snapshot["detail"],
+            },
+            "local_fallback_active": snapshot["local_fallback_active"],
+        }
+
+    gemini_key = str(getattr(settings, "gemini_api_key", "") or os.getenv("GEMINI_API_KEY") or "").strip()
+    if gemini_key:
+        return {
+            "backend_online": True,
+            "active_provider": "gemini",
+            "model": str(getattr(settings, "gemini_chat_model", "gemini-4-hydrogen")),
+            "cloudflare": {
+                "enabled": False,
+                "configured": cf_configured,
+                "reachable": None,
+                "quota_exhausted": False,
+                "status": "disabled",
+                "detail": "Cloudflare Workers AI is disabled (CLOUDFLARE_AI_ENABLED=false).",
+            },
+            "local_fallback_active": False,
+        }
+
+    return {
+        "backend_online": True,
+        "active_provider": "local_fallback",
+        "model": "local-deterministic-fallback",
+        "cloudflare": {
+            "enabled": False,
+            "configured": cf_configured,
+            "reachable": None,
+            "quota_exhausted": False,
+            "status": "disabled",
+            "detail": "Cloudflare Workers AI is disabled; running local offline fallback.",
+        },
+        "local_fallback_active": True,
+    }
 
 
 def _parse_json_object(raw: str) -> dict[str, Any]:

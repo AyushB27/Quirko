@@ -373,7 +373,7 @@ export function DashboardPage({
                       <span className="font-bold text-sm text-[#17182B]">{concept.name}</span>
                       <StateBadge state={concept.state} />
                     </div>
-                    <p className="text-xs text-[#777586] line-clamp-3 leading-relaxed">
+                    <p className="text-xs text-[#777586] text-clamp-3 leading-relaxed">
                       {concept.summary}
                     </p>
                   </div>

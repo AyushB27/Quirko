@@ -112,34 +112,89 @@ class QuirkoRepository:
     def save_material_with_chunks(
         self,
         *,
+        material_id: str | None = None,
         space_id: str,
         title: str,
         source_type: str,
         raw_text: str,
-        chunks: list[tuple[str | None, str, bytes | None]],
+        chunks: list[tuple],
+        total_pages: int = 1,
+        processed_pages: int = 1,
+        failed_pages: int = 0,
+        failed_page_numbers: list[int] | None = None,
+        scanned_page_numbers: list[int] | None = None,
+        extracted_sections: int = 0,
+        warnings: list[str] | None = None,
+        source_hash: str | None = None,
     ) -> str:
-        mat_id = new_id("mat")
+        mat_id = material_id or new_id("mat")
         now = utc_now_iso()
         self.conn.execute(
             """
-            INSERT INTO materials (id, space_id, title, source_type, raw_text, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO materials
+            (id, space_id, title, source_type, raw_text, source_hash, ingestion_status,
+             total_pages, processed_pages, failed_pages, failed_pages_json, scanned_pages_json,
+             extracted_sections, warnings_json,
+             quality_score, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (mat_id, space_id, title, source_type, raw_text, now),
+            (
+                mat_id, space_id, title, source_type, raw_text, source_hash,
+                "completed_with_warnings" if (warnings or failed_pages) else "completed",
+                total_pages, processed_pages, failed_pages, json.dumps(failed_page_numbers or []),
+                json.dumps(scanned_page_numbers or []), extracted_sections, json.dumps(warnings or []),
+                processed_pages / max(total_pages, 1), now,
+            ),
         )
-        for idx, (heading, content, emb_bytes) in enumerate(chunks):
+        for idx, chunk in enumerate(chunks):
+            if len(chunk) >= 9:
+                chunk_id, heading, content, emb_bytes, page_start, page_end, heading_path, section_level, source_blocks = chunk[:9]
+            elif len(chunk) >= 8:
+                chunk_id = new_id("chk")
+                heading, content, emb_bytes, page_start, page_end, heading_path, section_level, source_blocks = chunk[:8]
+            else:
+                chunk_id = new_id("chk")
+                heading, content, emb_bytes = chunk[:3]
+                page_start = page_end = None
+                heading_path = None
+                section_level = 1
+                source_blocks = []
             self.conn.execute(
                 """
-                INSERT INTO material_chunks (id, material_id, space_id, heading, chunk_index, content, embedding)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO material_chunks
+                (id, material_id, space_id, heading, heading_path, section_level, page_start,
+                 page_end, source_block_ids_json, chunk_index, content, embedding)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (new_id("chk"), mat_id, space_id, heading, idx, content, emb_bytes),
+                (chunk_id, mat_id, space_id, heading, heading_path, section_level, page_start,
+                 page_end, json.dumps(list(source_blocks or [])), idx, content, emb_bytes),
             )
         return mat_id
 
+    def get_completed_material_by_hash(self, *, space_id: str, title: str, source_hash: str) -> dict | None:
+        row = self.conn.execute(
+            """SELECT id, ingestion_status, total_pages, processed_pages, failed_pages,
+                      failed_pages_json, scanned_pages_json, extracted_sections, warnings_json, quality_score
+               FROM materials WHERE space_id = ? AND title = ? AND source_hash = ?
+               ORDER BY created_at DESC LIMIT 1""",
+            (space_id, title, source_hash),
+        ).fetchone()
+        if not row or int(row["failed_pages"] or 0) > 0:
+            return None
+        return {
+            "material_id": row["id"], "status": row["ingestion_status"],
+            "total_pages": int(row["total_pages"] or 0), "processed_pages": int(row["processed_pages"] or 0),
+            "failed_pages": json.loads(row["failed_pages_json"] or "[]"),
+            "scanned_pages": json.loads(row["scanned_pages_json"] or "[]"),
+            "extracted_sections": int(row["extracted_sections"] or 0),
+            "chunk_count": int(self.conn.execute("SELECT COUNT(*) FROM material_chunks WHERE material_id = ?", (row["id"],)).fetchone()[0]),
+            "warnings": json.loads(row["warnings_json"] or "[]"), "quality_score": float(row["quality_score"] or 0),
+        }
+
     def get_space_chunks(self, space_id: str) -> list[ChunkCandidate]:
         rows = self.conn.execute(
-            "SELECT id, heading, content, embedding FROM material_chunks WHERE space_id = ? ORDER BY chunk_index",
+            """SELECT id, heading, content, embedding, page_start, page_end, heading_path
+               FROM material_chunks WHERE space_id = ? ORDER BY chunk_index""",
             (space_id,),
         ).fetchall()
         return [
@@ -148,9 +203,43 @@ class QuirkoRepository:
                 heading=r["heading"],
                 content=r["content"],
                 embedding_bytes=r["embedding"],
+                page_start=r["page_start"],
+                page_end=r["page_end"],
+                heading_path=r["heading_path"],
             )
             for r in rows
         ]
+
+    def update_material_ingestion(self, *, material_id: str, warnings: list[str], extracted_sections: int) -> None:
+        self.conn.execute(
+            """UPDATE materials SET ingestion_status = ?, warnings_json = ?, extracted_sections = ?,
+               quality_score = processed_pages / max(total_pages, 1) WHERE id = ?""",
+            (
+                "completed_with_warnings" if warnings else "completed",
+                json.dumps(list(dict.fromkeys(warnings))),
+                extracted_sections,
+                material_id,
+            ),
+        )
+
+    def replace_space_sections(self, *, space_id: str, material_id: str, sections: list[dict]) -> list[dict]:
+        """Replace only the latest material's navigational sections."""
+        self.conn.execute("DELETE FROM document_sections WHERE space_id = ?", (space_id,))
+        ids_by_title: dict[str, str] = {}
+        saved: list[dict] = []
+        for item in sections:
+            section_id = new_id("sect")
+            parent_id = ids_by_title.get((item.get("parent_title") or "").lower())
+            self.conn.execute(
+                """INSERT INTO document_sections
+                   (id, material_id, space_id, parent_id, kind, title, page_start, page_end, order_index)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (section_id, material_id, space_id, parent_id, item.get("kind", "section"),
+                 item["title"], item.get("page_start"), item.get("page_end"), item.get("order_index", 0)),
+            )
+            ids_by_title[item["title"].lower()] = section_id
+            saved.append({**item, "id": section_id, "parent_id": parent_id})
+        return saved
 
     # ── Chapters, Concepts & Knowledge Graph ───────────────────────────────────
     def replace_space_outline(
@@ -217,17 +306,29 @@ class QuirkoRepository:
             name_to_id[item["name"].lower()] = concept_id
             self.conn.execute(
                 """
-                INSERT INTO concepts (id, space_id, chapter_id, name, summary, concept_type, difficulty_prior, is_approved)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO concepts
+                (id, space_id, chapter_id, section_id, parent_concept_id, name, summary,
+                 page_start, page_end, source_chunk_ids_json, concept_type, difficulty_prior, is_approved)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET chapter_id=excluded.chapter_id, name=excluded.name,
-                    summary=excluded.summary, concept_type=excluded.concept_type, is_approved=excluded.is_approved
+                    section_id=COALESCE(excluded.section_id, concepts.section_id),
+                    parent_concept_id=COALESCE(excluded.parent_concept_id, concepts.parent_concept_id),
+                    summary=excluded.summary, page_start=COALESCE(excluded.page_start, concepts.page_start),
+                    page_end=COALESCE(excluded.page_end, concepts.page_end),
+                    source_chunk_ids_json=CASE WHEN excluded.source_chunk_ids_json != '[]' THEN excluded.source_chunk_ids_json ELSE concepts.source_chunk_ids_json END,
+                    concept_type=excluded.concept_type, is_approved=excluded.is_approved
                 """,
                 (
                     concept_id,
                     space_id,
                     chapter_ids[ch_title],
+                    item.get("section_id"),
+                    item.get("parent_concept_id"),
                     item["name"],
                     item["summary"],
+                    item.get("page_start"),
+                    item.get("page_end"),
+                    json.dumps(item.get("source_chunk_ids", [])),
                     item.get("concept_type", "abstract_mechanism"),
                     float(item.get("difficulty_prior", 5.0)),
                     1 if item.get("is_approved", True) else 0,
@@ -299,11 +400,36 @@ class QuirkoRepository:
             "SELECT * FROM concept_edges WHERE space_id = ?",
             (space_id,),
         ).fetchall()
+        section_rows = self.conn.execute(
+            "SELECT * FROM document_sections WHERE space_id = ? ORDER BY order_index", (space_id,)
+        ).fetchall()
+        latest_material = self.conn.execute(
+            """SELECT id, ingestion_status, total_pages, processed_pages, failed_pages,
+                      failed_pages_json, scanned_pages_json, extracted_sections, warnings_json, quality_score
+               FROM materials WHERE space_id = ? ORDER BY created_at DESC LIMIT 1""",
+            (space_id,),
+        ).fetchone()
+        ingestion = None
+        if latest_material:
+            ingestion = {
+                "material_id": latest_material["id"],
+                "status": latest_material["ingestion_status"],
+                "total_pages": int(latest_material["total_pages"] or 0),
+                "processed_pages": int(latest_material["processed_pages"] or 0),
+                "failed_pages": json.loads(latest_material["failed_pages_json"] or "[]"),
+                "scanned_pages": json.loads(latest_material["scanned_pages_json"] or "[]"),
+                "extracted_sections": int(latest_material["extracted_sections"] or 0),
+                "chunk_count": int(self.conn.execute("SELECT COUNT(*) FROM material_chunks WHERE material_id = ?", (latest_material["id"],)).fetchone()[0]),
+                "warnings": json.loads(latest_material["warnings_json"] or "[]"),
+                "quality_score": float(latest_material["quality_score"] or 0),
+            }
         return {
             "space_id": space_id,
             "chapters": [dict(r) for r in ch_rows],
+            "sections": [dict(r) for r in section_rows],
             "concepts": [self._concept_row(r) for r in con_rows],
             "edges": [dict(r) for r in edge_rows],
+            "ingestion": ingestion,
         }
 
     def get_concept(self, concept_id: str) -> dict | None:
@@ -398,8 +524,13 @@ class QuirkoRepository:
         return {
             "id": row["id"],
             "chapter_id": row["chapter_id"],
+            "section_id": row["section_id"],
+            "parent_concept_id": row["parent_concept_id"],
             "name": row["name"],
             "summary": row["summary"],
+            "page_start": row["page_start"],
+            "page_end": row["page_end"],
+            "source_chunk_ids": json.loads(row["source_chunk_ids_json"] or "[]"),
             "concept_type": row["concept_type"],
             "difficulty_prior": float(row["difficulty_prior"]),
             "is_approved": bool(row["is_approved"]),

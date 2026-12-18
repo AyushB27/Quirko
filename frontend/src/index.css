@@ -16,11 +16,32 @@
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
+    margin: 0;
+    min-width: 320px;
     font-family: var(--font-sans);
     background-color: #F6F5F2;
     color: #25243A;
     line-height: 1.6;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  ::selection {
+    background: #DCD6FF;
+    color: #17182B;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -31,6 +52,19 @@
     outline: 2px solid #9B8CFF;
     outline-offset: 2px;
   }
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #D7D3C9 transparent;
+}
+
+/* Keep source-grounded summaries readable without letting generated text stretch cards. */
+.text-clamp-3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 
 /* Tactile clay-inspired depth & interactive surfaces */

@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS materials (
     title TEXT NOT NULL,
     source_type TEXT NOT NULL CHECK (source_type IN ('pdf', 'manual_text', 'syllabus')),
     raw_text TEXT NOT NULL,
+    source_hash TEXT,
+    ingestion_status TEXT NOT NULL DEFAULT 'completed',
+    total_pages INTEGER NOT NULL DEFAULT 1,
+    processed_pages INTEGER NOT NULL DEFAULT 1,
+    failed_pages INTEGER NOT NULL DEFAULT 0,
+    failed_pages_json TEXT NOT NULL DEFAULT '[]',
+    scanned_pages_json TEXT NOT NULL DEFAULT '[]',
+    extracted_sections INTEGER NOT NULL DEFAULT 0,
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    quality_score REAL NOT NULL DEFAULT 1.0,
     created_at TEXT NOT NULL
 );
 
@@ -39,6 +49,11 @@ CREATE TABLE IF NOT EXISTS material_chunks (
     material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
     space_id TEXT NOT NULL REFERENCES learning_spaces(id) ON DELETE CASCADE,
     heading TEXT,
+    heading_path TEXT,
+    section_level INTEGER NOT NULL DEFAULT 1,
+    page_start INTEGER,
+    page_end INTEGER,
+    source_block_ids_json TEXT NOT NULL DEFAULT '[]',
     chunk_index INTEGER NOT NULL,
     content TEXT NOT NULL,
     embedding BLOB
@@ -51,12 +66,29 @@ CREATE TABLE IF NOT EXISTS chapters (
     order_index INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS document_sections (
+    id TEXT PRIMARY KEY,
+    material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+    space_id TEXT NOT NULL REFERENCES learning_spaces(id) ON DELETE CASCADE,
+    parent_id TEXT REFERENCES document_sections(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('chapter', 'section', 'subsection')),
+    title TEXT NOT NULL,
+    page_start INTEGER,
+    page_end INTEGER,
+    order_index INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS concepts (
     id TEXT PRIMARY KEY,
     space_id TEXT NOT NULL REFERENCES learning_spaces(id) ON DELETE CASCADE,
     chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+    section_id TEXT REFERENCES document_sections(id) ON DELETE SET NULL,
+    parent_concept_id TEXT REFERENCES concepts(id) ON DELETE SET NULL,
     name TEXT NOT NULL,
     summary TEXT NOT NULL,
+    page_start INTEGER,
+    page_end INTEGER,
+    source_chunk_ids_json TEXT NOT NULL DEFAULT '[]',
     concept_type TEXT NOT NULL CHECK (
         concept_type IN ('abstract_mechanism', 'ordered_list', 'comparative', 'procedure')
     ),
@@ -180,6 +212,7 @@ CREATE TABLE IF NOT EXISTS debugger_interventions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_chunks_space ON material_chunks(space_id);
+CREATE INDEX IF NOT EXISTS idx_sections_space ON document_sections(space_id, order_index);
 CREATE INDEX IF NOT EXISTS idx_concepts_space ON concepts(space_id);
 CREATE INDEX IF NOT EXISTS idx_edges_space ON concept_edges(space_id);
 CREATE INDEX IF NOT EXISTS idx_responses_concept ON student_responses(concept_id, created_at);

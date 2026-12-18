@@ -51,21 +51,31 @@ def generate_grounded_artifact(
 
     prompt = _build_generation_prompt(context)
     payload = _invoke_generation(ai, prompt, context)
+    generation_used_fallback = bool(getattr(ai, "last_used_fallback", False))
 
     validation_status, critic_notes = _verify_payload(
         ai=ai,
         payload=payload,
         valid_chunk_ids=valid_chunk_ids,
         concept=concept,
+        generation_used_fallback=generation_used_fallback,
     )
-    if validation_status == "flagged" and ai.is_live:
+    critic_used_fallback = bool(getattr(ai, "last_used_fallback", False))
+    if (
+        validation_status == "flagged"
+        and ai.is_live
+        and not generation_used_fallback
+        and not critic_used_fallback
+    ):
         retry_prompt = f"{prompt}\n\nCRITIC CORRECTION REQUIRED:\n{critic_notes}"
         payload = _invoke_generation(ai, retry_prompt, context)
+        generation_used_fallback = bool(getattr(ai, "last_used_fallback", False))
         validation_status, critic_notes = _verify_payload(
             ai=ai,
             payload=payload,
             valid_chunk_ids=valid_chunk_ids,
             concept=concept,
+            generation_used_fallback=generation_used_fallback,
         )
 
     artifact = repo.save_artifact(
@@ -178,7 +188,11 @@ def _verify_payload(
     payload: dict[str, Any],
     valid_chunk_ids: set[str],
     concept: dict[str, Any],
+    generation_used_fallback: bool = False,
 ) -> tuple[str, str | None]:
+    if generation_used_fallback:
+        return "flagged", "Generated using local offline fallback (not AI-verified)."
+
     facts = payload.get("source_facts") or []
     limitations = (payload.get("analogy_limitations") or "").strip()
     if not facts or not limitations:
@@ -207,6 +221,8 @@ def _verify_payload(
         ),
         temperature=0.1,
     )
+    if getattr(ai, "last_used_fallback", False):
+        return "flagged", "AI critic verification fell back locally; marked for review."
     if critic.get("approved", True):
         return "verified", critic.get("notes")
     return "flagged", critic.get("notes") or "Critic flagged a factual mismatch."

@@ -83,8 +83,13 @@ class ChapterOut(BaseModel):
 class ConceptOut(BaseModel):
     id: str
     chapter_id: str | None
+    section_id: str | None = None
+    parent_concept_id: str | None = None
     name: str
     summary: str
+    page_start: int | None = None
+    page_end: int | None = None
+    source_chunk_ids: list[str] = Field(default_factory=list)
     concept_type: ConceptType
     difficulty_prior: float
     is_approved: bool
@@ -105,11 +110,38 @@ class EdgeOut(BaseModel):
     evidence_source: str
 
 
+class DocumentSectionOut(BaseModel):
+    id: str
+    material_id: str
+    space_id: str
+    parent_id: str | None = None
+    kind: Literal["chapter", "section", "subsection"]
+    title: str
+    page_start: int | None = None
+    page_end: int | None = None
+    order_index: int
+
+
+class IngestionStatusOut(BaseModel):
+    material_id: str | None = None
+    status: str
+    total_pages: int
+    processed_pages: int
+    failed_pages: list[int] = Field(default_factory=list)
+    scanned_pages: list[int] = Field(default_factory=list)
+    extracted_sections: int = 0
+    chunk_count: int = 0
+    warnings: list[str] = Field(default_factory=list)
+    quality_score: float = 0.0
+
+
 class OutlineResponse(BaseModel):
     space_id: str
     chapters: list[ChapterOut]
+    sections: list[DocumentSectionOut] = Field(default_factory=list)
     concepts: list[ConceptOut]
     edges: list[EdgeOut]
+    ingestion: IngestionStatusOut | None = None
     removed_cycle_edges: int = 0
 
 
