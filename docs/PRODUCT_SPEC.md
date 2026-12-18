@@ -555,19 +555,16 @@ Quirko should be presented as an intelligent educational system, not an AI conte
 
 ## 12. Recommended Demonstration Scenario
 
-A strong demonstration uses a difficult DBMS topic — **ACID properties**:
+> **Note:** While this initial product specification sketched a DBMS ACID example, the finalized application ships an isolated **Computer Networks — Understanding the OSI Reference Model** interactive demo experience:
 
-1. Upload a DBMS chapter.
-2. Quirko extracts the concepts and organizes them.
-3. The student begins with pre-chapter guessing *(Phase 2 — or starts directly with Concept Learning in Core 6 MVP)*.
-4. Quirko explains Atomicity using a customized story.
-5. The student attempts a short quiz.
-6. The student repeatedly confuses Atomicity and Isolation.
-7. The Learning Debugger identifies the likely conceptual confusion.
-8. Quirko changes its explanation to a contrasting analogy / comparison table.
-9. The student answers a new question without assistance.
-10. The knowledge map updates.
-11. A revision session is scheduled.
+1. Enter via **Explore Interactive Demo** on the landing page (or upload a Computer Networks chapter).
+2. Quirko preloads the seven OSI layers (`Application`, `Presentation`, `Session`, `Transport`, `Network`, `Data Link`, `Physical`) with prerequisite and confusion relationships.
+3. In **Learn** (Learning Studio), explore grounded techniques such as the *"All People Seem To Need Data Processing"* **Mnemonic** on **Application Layer** and an **Absurd Story** on **Transport Layer**, complete with source citations and analogy limitations.
+4. On **Today** or **Network Layer**, inspect a realistic seeded confusion where the student mixed up **Network Layer** (Layer 3 IP addressing & routers) with **Transport Layer** (Layer 4 TCP/UDP ports & segmentation).
+5. The **Learning Debugger** diagnoses `concept_confusion`, switches strategy to a side-by-side **Comparison Table**, and presents an unassisted reassessment check.
+6. The student explains the distinction without assistance via **Verify & Untangle**.
+7. Mastery and the **Knowledge Map** update immediately.
+8. A spaced-repetition review is scheduled via FSRS in **Practice**, with **Restore Initial Demo** available to reset the workspace.
 
 ---
 

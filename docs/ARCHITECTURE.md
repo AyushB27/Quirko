@@ -1,23 +1,23 @@
 # Quirko — Technical Architecture & Resolved Design Decisions
 
-This document finalizes Quirko's MVP technical architecture, resolves all 10 open questions from Section 15 of the [Product Specification](./PRODUCT_SPEC.md), and defines the exact contracts between the React frontend, FastAPI orchestration backend, deterministic Python Learning Engine, SQLite database, and Google Gemini AI layer.
+This document captures Quirko's finalized technical architecture, resolves the design questions from Section 15 of the [Product Specification](./PRODUCT_SPEC.md), and defines the contracts between the React frontend, FastAPI orchestration backend, deterministic Python Learning Engine (`backend/app/engine/`), per-user SQLite databases, and swappable AI layer (`CloudflareAIProvider`, `GeminiAIProvider`, and `LocalFallbackAIProvider`).
 
 ---
 
 ## 1. Finalized Stack & Architectural Decisions
 
-### Account Boundary
-The API exposes `/api/auth/signup`, `/api/auth/signin`, `/api/auth/me`, and `/api/auth/signout`. Account passwords are stored using salted scrypt hashes; opaque bearer tokens are stored as SHA-256 hashes with a 30-day expiry. Learning APIs require a valid bearer session. Each authenticated account gets its own SQLite learning database, while account/session records live in the configured primary database. The frontend persists the bearer token in browser local storage. Email verification, password recovery, and administrative account deletion are not configured in this local-first version.
+### Account Boundary & Demo Isolation
+The API exposes `/api/auth/signup`, `/api/auth/signin`, `/api/auth/demo`, `/api/auth/me`, and `/api/auth/signout`. Account passwords are stored using salted scrypt hashes; opaque bearer tokens are stored as SHA-256 hashes with a 30-day expiry. Learning APIs require a valid bearer session. Each authenticated account—including the dedicated Demo Student account (`POST /api/auth/demo`)—gets its own isolated SQLite learning database (`backend/data/quirko-<user_id>.db`), while account/session records live in the configured primary database. The frontend persists the bearer token in browser local storage. Email verification, password recovery, and administrative account deletion are not configured in this local-first version.
 
 | Layer | Finalized Choice | Rationale |
 |---|---|---|
-| **Frontend** | React + TypeScript + Vite + Tailwind CSS + React Flow + Recharts | Fast iteration, interactive Knowledge Map (`@xyflow/react`), and observable telemetry/calibration charts (`recharts`). |
-| **Backend & API** | Python 3.13 + FastAPI + Pydantic v2 | Matches local Python 3.13 environment; clean async orchestration and strict typed JSON contracts. |
-| **Deterministic Learning Engine** | Pure Python modules (`backend/engine/`) behind typed protocols | High hackathon velocity without needing Rust/Cargo/Maturin installed locally, while preserving strict deterministic separation from LLM calls (portable to Rust/PyO3 post-MVP). |
-| **AI & Embeddings** | Google Gemini API (`google-genai` SDK) behind a `ProviderAdapter` interface | Uses Gemini Flash/Pro for generation/evaluation and Gemini text embeddings for RAG grounding; model IDs configured via env vars and swappable without touching business logic. |
-| **Material Processing** | PyMuPDF (`fitz`) + chunking + Gemini Vision fallback (optional for handwritten images) | Reliable text/heading extraction from PDFs and pasted syllabi/notes. |
-| **Database & Vectors** | SQLite (via `sqlite3` / SQLAlchemy) + NumPy cosine similarity over stored float32 chunk embeddings | Zero external database dependencies, single-file persistence, fast local RAG (<5 ms for thousands of chunks). |
-| **MVP Techniques (Core 6)** | Analogies, Absurd Stories, Mnemonics, Comparison Tables, Feynman Teach-Back, Active Recall | Focused end-to-end learning loop; Pre-chapter Guessing, Visualizations, and Exam Mode cleanly scoped as Phase 2 extensions. |
+| **Frontend** | React 19 + TypeScript + Vite + Tailwind CSS + Framer Motion + React Flow + Recharts | Interactive Landing Page & AuthDialog, Quirk mascot expressions, interactive Knowledge Map (`@xyflow/react`), and observable telemetry/calibration charts (`recharts`). |
+| **Backend & API** | Python 3.13 + FastAPI + Pydantic v2 + `httpx` | Clean async HTTP provider integration, strict typed JSON contracts, and explicit provider health checks (`/health` and `/health/ai`). |
+| **Deterministic Learning Engine** | Pure Python modules (`backend/app/engine/`) behind typed protocols | Strict separation from LLM calls: mastery states, FSRS intervals, cycle-safe DAGs, confusion counters, and technique ranking are 100% deterministic. |
+| **AI & Embeddings** | `AIProvider` protocol with **Cloudflare Workers AI** (`CloudflareAIProvider` via async `httpx`, default `@cf/meta/llama-3.1-8b-instruct`), **Google Gemini** (`GeminiAIProvider` when Cloudflare is disabled), and `LocalFallbackAIProvider` | `CLOUDFLARE_AI_ENABLED=true` routes chat/JSON generation through Cloudflare without invoking Gemini. RAG embeddings currently preserve 64-dim fallback vectors when Cloudflare is active so existing chunk stores remain compatible (see Q4/Embeddings note on `@cf/baai/bge-base-en-v1.5`). |
+| **Material Processing** | PyMuPDF (`fitz`) + heading-aware chunking | Extracts structured chunks from uploaded PDFs and pasted syllabi/notes. |
+| **Database & Vectors** | Per-user SQLite (`sqlite3`) + NumPy cosine similarity over float32 chunk embeddings | Zero external DB dependencies, complete cross-user isolation, and fast local RAG with lexical overlap fallback. |
+| **MVP Techniques (Core 6)** | Analogies, Absurd Stories, Mnemonics, Comparison Tables, Feynman Teach-Back, Active Recall | Full end-to-end grounded learning loop; Pre-chapter Guessing, Visualizations, and Music & Rhythm remain scoped as post-MVP extensions. |
 | **Debugger & Mastery Split** | Deterministic FSRS + confusion-pair graph + state machine, paired with LLM semantic grader & explainer | Separates reproducible measurement and scheduling from language understanding and creative synthesis. |
 
 ---
@@ -27,23 +27,23 @@ The API exposes `/api/auth/signup`, `/api/auth/signin`, `/api/auth/me`, and `/ap
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
 │                         React + TypeScript Frontend                       │
-│  Dashboard │ My Learning │ Learning Studio │ Recall Center │ Knowledge Map │
+│  Landing & Auth │ Today │ Subjects │ Learn (Studio) │ Practice │ K-Map    │
 └───────────────────────────────┬───────────────────────────────────────────┘
                                 │ REST / JSON (FastAPI)
 ┌───────────────────────────────▼───────────────────────────────────────────┐
 │                      FastAPI Orchestration Layer                          │
-│  /spaces  /materials  /studio  /recall  /debugger  /knowledge-map         │
+│  /api/auth/*  /api/spaces/*  /api/concepts/*  /api/questions/*  /health*  │
 ├─────────────────────────────────┬─────────────────────────────────────────┤
-│   Deterministic Learning Engine │         Grounded AI Layer (Gemini)      │
-│   (`backend/engine/`)           │         (`backend/ai/`)                 │
-│                                 │                                         │
+│   Deterministic Learning Engine │           Grounded AI Layer             │
+│   (`backend/app/engine/`)       │   (`backend/app/ai/`: Cloudflare /      │
+│                                 │    Gemini / LocalFallback)              │
 │ • Knowledge Graph (DAG + cycle) │ • Concept & Hierarchy Extractor         │
 │ • FSRS Spaced Repetition        │ • Grounded Technique Generator          │
-│ • Multi-factor Mastery Model    │ • Two-Stage Accuracy Critic             │
+│ • Multi-factor Mastery Model    │ • Two-Stage Critic Verification Gate    │
 │ • Confusion-Pair Tracker        │ • Semantic Answer & Feynman Grader      │
 │ • Adaptive Technique Selector   │ • Targeted Misconception Intervention   │
 ├─────────────────────────────────┴─────────────────────────────────────────┤
-│                    SQLite + Chunk Embedding Store                         │
+│               Per-User SQLite + Chunk Embedding Store                     │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -118,17 +118,20 @@ Each `(user_id, concept_id)` tracks:
 Every explanation, analogy, story, or mnemonic goes through a **two-stage grounded pipeline**:
 
 1. **Stage 1 — RAG-Grounded Structured Generation:**
-   - Retrieve top-$k$ (`k=5`) source chunks for the concept from SQLite embeddings.
-   - Prompt Gemini to emit strict JSON with separated fields:
-     - `source_facts`: array of `{ statement, chunk_id, quote_span }`
+   - Retrieve top-$k$ (`k=5`) source chunks for the concept from SQLite embeddings (matching shapes via NumPy cosine similarity, with automatic lexical overlap scoring if chunk dimensions differ).
+   - Prompt the active `AIProvider` (`CloudflareAIProvider`, `GeminiAIProvider`, or `LocalFallbackAIProvider`) to emit strict JSON matching `GeneratedPayload`:
+     - `source_facts`: array of `{ statement, chunk_id, quote_span, origin }`
      - `creative_content`: the analogy / story / mnemonic / comparison table
-     - `concept_mapping`: explicit pairs `{ creative_element -> technical_concept_term }`
-     - `analogy_limitations`: explicit statement of where the creative framing stops matching reality (mandatory for analogies and stories)
-     - `confidence_note`: flag if the uploaded material lacked sufficient detail (so Quirko marks supplemental background facts clearly as `general_knowledge` rather than pretending they came from the student's PDF).
-2. **Stage 2 — Deterministic + Critic Verification Gate:**
-   - **Deterministic check:** Verify every cited `chunk_id` belongs to the workspace and required schema fields (`source_facts`, `analogy_limitations`) are non-empty.
-   - **Critic check (lightweight Gemini call):** Verify `creative_content` and `concept_mapping` do not contradict `source_facts` or swap definitions with neighboring concepts. If flagged, regenerate once with the critic's correction note.
-   - **UI Provenance Labels (Section 9.3):** Render explicit pills on content blocks: `Source Fact`, `Analogy`, `Example`, `Limitation`, `Inferred Connection`.
+     - `comparison_rows`: structured side-by-side matrix rows for `comparison_table`
+     - `concept_mapping`: explicit pairs `{ creative_element, technical_term }`
+     - `analogy_limitations`: explicit statement of where the creative framing stops matching reality
+     - `confidence_note`: supplemental note when uploaded chunks were sparse or local fallback ran
+   - In `CloudflareAIProvider` (`backend/app/ai/cloudflare.py`), responses strip accidental Markdown code fences and stray wrappers (e.g. `\begin{tabular}...\end{tabular}`) while preserving Markdown and technical notation, and strictly reject malformed or schema-invalid payloads rather than fabricating missing fields.
+2. **Stage 2 — Deterministic + Critic Verification Gate & Honest Status:**
+   - **Deterministic check:** Verify every cited `chunk_id` with `origin="uploaded_source"` belongs to the retrieved workspace chunks and `source_facts` / `analogy_limitations` are non-empty.
+   - **Critic check (`critic_verify`):** Verify `creative_content` and `concept_mapping` do not contradict `source_facts`. If rejected by a live critic, regenerate once with the critic's note.
+   - **Honest fallback flagging:** If either generation or critic verification activates `LocalFallbackAIProvider` (e.g., on Cloudflare `429` quota exhaustion, `5xx`, timeout, network error, or invalid JSON), the artifact is strictly persisted as `validation_status = "flagged"`—never `"verified"`.
+   - **Embedding Migration Note (`@cf/baai/bge-base-en-v1.5`):** Cloudflare's `@cf/baai/bge-base-en-v1.5` outputs 768-dim embeddings, whereas existing workspace DBs contain legacy 3072-dim (`gemini-embedding-001`) and 64-dim (`LocalFallbackAIProvider`) vectors. To preserve existing RAG retrieval without invalidating stored chunks, `CloudflareAIProvider.embed_texts` delegates to the 64-dim embedder; switching to 768-dim embeddings requires tracking embedding dimensions/models and re-indexing existing chunks per space.
 
 ---
 
@@ -148,7 +151,7 @@ The MVP supports the **Core 6** techniques end-to-end:
 2. **Absurd Stories** — Weird, high-imagery narrative vignettes (aligned with Quirko's *Learn weird. Remember better.* identity) + explicit concept-mapping key.
 3. **Mnemonics** — Acronyms, acrostics, or keyword hooks *paired* with an understanding check so recognition isn't mistaken for mastery.
 4. **Comparison Tables** — Structured side-by-side matrices (`Dimension | Concept A | Concept B | Common Trap`), first-class tool for resolving confusion pairs.
-5. **Feynman Teach-Back** — Student explains the concept in plain language; Gemini evaluates semantic completeness, missing causal steps, and accidental concept mix-ups against `source_facts`.
+5. **Feynman Teach-Back** — Student explains the concept in plain language; the active `AIProvider` evaluates semantic completeness, missing causal steps, and accidental concept mix-ups against `source_facts`.
 6. **Active Recall** — Unassisted MCQs (with targeted confusion distractors), short-answer, and transfer questions with confidence self-rating (`Low / Medium / High`).
 
 *Customization layer:* Students can pick presentation themes (`Comedy & Absurd`, `Mystery & Detective`, `Fantasy & Adventure`, `Sports`, `Minimalist`) and complexity/length without altering factual meaning.
@@ -163,32 +166,32 @@ The MVP supports the **Core 6** techniques end-to-end:
 | Check prerequisite node states for `missing_prerequisite` | **Deterministic Python** | Graph traversal on `concept_edges` |
 | Classify error category when rules trigger | **Hybrid** | Deterministic rules catch recall/slip/prereq; LLM semantic grader extracts conceptual flaws & confused concepts from free text |
 | Select next remedial teaching technique | **Deterministic Python** | `AdaptiveTechniqueSelector` scores techniques from diagnosis + history |
-| Generate contrasting explanation & unassisted transfer question | **Gemini AI** | Grounded in `source_facts` of both confused concepts |
+| Generate contrasting explanation & unassisted transfer question | **Active AI Provider** | Grounded in `source_facts` of both confused concepts (falls back cleanly to `LocalFallbackAIProvider` if unavailable) |
 | Re-evaluate mastery, update Knowledge Map, schedule FSRS review | **Deterministic Python** | Runs after student completes the unassisted post-intervention check |
 
 ---
 
 ### Q8. First-Time Onboarding Experience
-Designed for zero-friction adoption (and a smooth <30-second hackathon demo):
-1. **Landing / Workspace Entry:** Clean Deep Navy & Warm Cream hero introducing Quirko's promise (*"Learn weird. Remember better."*) with two immediate paths:
-   - **Upload Material / Paste Notes** (PDF upload or syllabus/topic paste → live extraction → editable outline & prerequisite review → launch).
-   - **Launch Demo Space: "DBMS — Transactions & ACID"** (pre-loaded source excerpts + concepts so anyone can immediately test Learning Studio, the Learning Debugger, and the Knowledge Map).
-2. **Optional Lightweight Personalization:** Theme & complexity selector accessible right inside Learning Studio rather than blocking entry behind a multi-page questionnaire.
+Designed for zero-friction adoption and immediate live evaluation:
+1. **Product Landing Page & Authentication (`LandingPage.tsx`, `AuthDialog.tsx`):** Introduces Quirko's promise (*"Learn weird. Remember better."*), the interactive Learning Studio preview, the four-stage learning loop, the Learning Debugger preview, and Quirk mascot expressions (`curious`, `thinking`, `excited`, `encouraging`, `celebrating`) with two clear paths:
+   - **Explore Interactive Demo (`POST /api/auth/demo`):** One-click entry into an isolated demo account preloaded with **Computer Networks — Understanding the OSI Reference Model** (`backend/app/seed/osi_demo.py`), complete with **Restore Initial Demo** (`POST /api/spaces/demo-osi?reset=true`).
+   - **Sign up / Log in (`POST /api/auth/signup`, `/api/auth/signin`):** Create an isolated personal workspace and ingest custom PDFs or notes.
+2. **Optional Lightweight Personalization:** Theme & complexity selectors live inside Learning Studio rather than blocking entry behind a multi-page questionnaire.
 
 ---
 
-### Q9. Most Convincing Hackathon End-to-End Demo (ACID Scenario)
-Using the **DBMS: Transactions & ACID** workspace:
-1. **Ingestion & Outline:** Show extracted chunks from a DBMS chapter → concept hierarchy (`Transaction`, `Atomicity`, `Consistency`, `Isolation`, `Durability`) and prerequisite/confusion edges (`Atomicity <-> Isolation`).
-2. **Learning Studio:** Open **Atomicity** → study via an **Absurd Story** (e.g., *Comedy & Absurd* theme) showing `Source Fact` tags and `Where the analogy breaks down`.
-3. **Active Recall & Triggering the Debugger:** Answer two recall checks (or a Feynman Teach-Back) in a way that confuses **Atomicity** (*all-or-nothing rollback*) with **Isolation** (*concurrent transactions don't interfere*).
-4. **Learning Debugger Intervention:**
-   - Debugger panel surfaces observable evidence (*"Detected 2 responses attributing concurrency isolation to Atomicity"*).
-   - Knowledge Map marks `Atomicity` as `struggling` and highlights the `Atomicity <-> Isolation` confusion edge.
-   - Adaptive Engine automatically recommends switching from Story to **Comparison Table + Contrasting Analogy**.
-5. **Unassisted Verification & Retention Scheduling:**
-   - Student inspects the contrasting view, then answers a **fresh transfer question without hints**.
-   - Answer passes → node updates to `learning` / `needs_revision`, technique effectiveness updates, and **FSRS** schedules the next review in **Recall Center**.
+### Q9. End-to-End Hackathon Demo (OSI Reference Model Scenario)
+Using the **Computer Networks — Understanding the OSI Reference Model** demo workspace:
+1. **Preloaded Material & Knowledge Graph:** Structured chapter covering all 7 OSI layers (`Application`, `Presentation`, `Session`, `Transport`, `Network`, `Data Link`, `Physical`) connected by prerequisite, related, and `often_confused_with` edges.
+2. **Learning Studio:**
+   - **Application Layer:** Preloaded grounded **Mnemonic** (*"All People Seem To Need Data Processing"*) with `Source Facts` and *"Where This Analogy Stops"*.
+   - **Transport Layer:** Preloaded **Absurd Story** with protocol-level mappings (`TCP`/`UDP`, ports, segmentation) and encapsulation limitations.
+3. **Seeded Misconception & Learning Debugger Intervention:**
+   - Realistic seeded attempt history mixes up **Network Layer** (Layer 3 IP addressing & routers) with **Transport Layer** (Layer 4 TCP/UDP ports & segmentation).
+   - Today Dashboard and Learning Studio surface Quirk's `thinking` **Learning Debugger** card with a side-by-side **Network Layer vs. Transport Layer** Comparison Table.
+4. **Unassisted Verification & Retention Scheduling:**
+   - Student answers the unassisted **Reassessment** prompt (`Verify & Untangle`) in `DebuggerPanel.tsx`.
+   - Answer passes → intervention resolves, confusion pair updates, **Knowledge Map** clears the struggling warning, and **FSRS** schedules the next review in **Practice** (`RecallCenterPage.tsx`).
 
 ---
 
@@ -349,20 +352,22 @@ CREATE TABLE debugger_interventions (
 
 ---
 
-## 5. FastAPI Endpoints (Aligned with the 5 UI Destinations)
+## 5. FastAPI Endpoints (Aligned with the UI & Auth Layer)
 
 | Destination / Module | Key Endpoints |
 |---|---|
-| **Onboarding & Spaces** | `GET /api/spaces`, `POST /api/spaces`, `POST /api/spaces/demo-acid` (seeds DBMS ACID scenario) |
-| **My Learning (Ingestion)** | `POST /api/spaces/{id}/materials` (PDF multipart or raw text), `GET /api/spaces/{id}/outline`, `PUT /api/spaces/{id}/outline` (approve/edit concepts & prerequisites) |
-| **Learning Studio** | `GET /api/concepts/{id}/recommend` (calls deterministic adaptive selector), `POST /api/concepts/{id}/generate` (RAG + Critic), `POST /api/concepts/{id}/feedback` (accept/reject technique), `POST /api/concepts/{id}/feynman` |
-| **Recall Center** | `GET /api/spaces/{id}/recall/due`, `POST /api/concepts/{id}/questions`, `POST /api/questions/{id}/submit` (runs grader + deterministic mastery + FSRS + debugger check) |
-| **Learning Debugger** | `GET /api/spaces/{id}/debugger/active`, `POST /api/debugger/{id}/verify` (evaluates unassisted transfer question & resolves confusion edge) |
-| **Knowledge Map & Dashboard** | `GET /api/spaces/{id}/knowledge-map` (nodes, states, edges, confusion highlights), `GET /api/spaces/{id}/dashboard` (retention summary, due reviews, calibration metrics, next recommended action) |
+| **System & AI Health** | `GET /health` (backend liveness), `GET /health/ai` (`?probe=true` for live Cloudflare reachability, quota, and local fallback visibility) |
+| **Auth & Demo Entry** | `POST /api/auth/signup`, `POST /api/auth/signin`, `POST /api/auth/demo` (isolated OSI demo student session), `GET /api/auth/me`, `POST /api/auth/signout` |
+| **Spaces & Demo Reset** | `GET /api/spaces`, `POST /api/spaces`, `POST /api/spaces/demo-osi` (`?reset=true` restores initial OSI demo state) |
+| **Subjects (Ingestion)** | `POST /api/spaces/{id}/materials` (raw text), `POST /api/spaces/{id}/materials/upload` (PDF/TXT/MD multipart upload), `GET /api/spaces/{id}/outline`, `PUT /api/spaces/{id}/outline` |
+| **Learn (Learning Studio)** | `GET /api/concepts/{id}/recommend` (deterministic adaptive selector), `POST /api/concepts/{id}/generate` (RAG + Critic), `POST /api/concepts/{id}/feedback`, `POST /api/concepts/{id}/feynman` |
+| **Practice (Recall Center)** | `GET /api/spaces/{id}/recall/due`, `POST /api/concepts/{id}/questions`, `POST /api/questions/{id}/submit` (grader + mastery + FSRS + debugger check) |
+| **Learning Debugger** | `GET /api/spaces/{id}/debugger/active`, `POST /api/debugger/{id}/verify` (unassisted reassessment & confusion resolution) |
+| **Knowledge Map & Today** | `GET /api/spaces/{id}/knowledge-map`, `GET /api/spaces/{id}/dashboard` |
 
 ---
 
-## 6. Recommended Repository Structure
+## 6. Repository Structure
 
 ```text
 Quirko/
@@ -371,39 +376,47 @@ Quirko/
 │   └── ARCHITECTURE.md
 ├── backend/
 │   ├── app/
-│   │   ├── main.py              # FastAPI entrypoint & CORS
-│   │   ├── config.py            # Env settings (Gemini keys, model names, DB path)
-│   │   ├── api/                 # Route handlers per domain
-│   │   ├── db/                  # SQLite connection, schema init, repositories
+│   │   ├── main.py              # FastAPI entrypoint, CORS, /health, /health/ai, error handlers
+│   │   ├── config.py            # Pydantic Settings (Cloudflare, Gemini, DB path)
+│   │   ├── auth.py              # Salted scrypt passwords, SHA-256 bearer sessions, per-user DBs
+│   │   ├── schemas.py           # Shared API & GeneratedPayload schemas
+│   │   ├── api/                 # auth_routes.py, deps.py, routes.py
+│   │   ├── db/                  # database.py, repository.py, schema.sql
 │   │   ├── engine/              # Pure Python deterministic Learning Engine
 │   │   │   ├── fsrs.py          # FSRS stability/difficulty/retrievability math
 │   │   │   ├── mastery.py       # Multi-factor mastery & state machine
 │   │   │   ├── knowledge_graph.py # DAG cycle check, prereq gap analysis
 │   │   │   ├── debugger_rules.py  # Evidence thresholds & confusion-pair tracking
-│   │   │   └── adaptive.py      # Technique scoring & recommendation engine
-│   │   ├── ai/                  # Gemini API adapter & RAG pipeline
-│   │   │   ├── provider.py      # LLMProvider / EmbeddingProvider protocols + Gemini impl
-│   │   │   ├── ingestion.py     # PyMuPDF extraction, chunking, embedding, concept DAG
-│   │   │   ├── generator.py     # Grounded Core-6 technique generation + Critic gate
-│   │   │   └── grader.py        # Semantic evaluation & misconception extraction
-│   │   └── seed/                # Prebuilt DBMS ACID demo space & source text
-│   ├── tests/                   # Deterministic unit tests for engine/ + API tests
+│   │   │   ├── adaptive.py      # Technique scoring & recommendation engine
+│   │   │   └── types.py         # Typed domain records
+│   │   ├── ai/                  # Grounded AI provider & RAG pipeline
+│   │   │   ├── provider.py      # AIProvider protocol, GeminiAIProvider, LocalFallbackAIProvider, selection & health
+│   │   │   ├── cloudflare.py    # Async httpx Cloudflare Workers AI adapter, JSON/text normalization & error taxonomy
+│   │   │   ├── rag.py           # Chunking, float32 vector codec, hybrid cosine + lexical retrieval
+│   │   │   ├── ingestion.py     # PyMuPDF extraction & concept/DAG outline builder
+│   │   │   ├── generator.py     # Grounded Core-6 technique generation + Critic gate + fallback flagging
+│   │   │   ├── grader.py        # Semantic evaluation & misconception extraction
+│   │   │   └── pipeline.py      # Post-grading deterministic engine & debugger orchestration
+│   │   └── seed/                # osi_demo.py (Computer Networks: OSI Reference Model seeder)
+│   ├── scripts/
+│   │   └── test_cloudflare_ai.py # Standalone Cloudflare connectivity check
+│   ├── tests/                   # Engine, auth, API workflow, and mocked Cloudflare unit tests
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
-│   │   ├── pages/               # Dashboard, MyLearning, LearningStudio, RecallCenter, KnowledgeMap
-│   │   ├── components/          # Grounded badges, Debugger drawer, Technique switcher, Charts
-│   │   ├── api/                 # Typed API client
-│   │   └── theme/               # Deep Navy, Tangerine, Lavender, Mint, Warm Cream tokens
+│   │   ├── pages/               # LandingPage, DashboardPage, MyLearningPage, LearningStudioPage, RecallCenterPage, KnowledgeMapPage
+│   │   ├── components/          # AuthDialog, ArtifactCard, DebuggerPanel, LandingStudioPreview, QuirkMascot, QuirkoLogo, StateBadge
+│   │   ├── api/                 # client.ts, types.ts
+│   │   └── index.css            # Quirko palette & Plus Jakarta Sans / Inter typography tokens
 │   └── package.json
 └── README.md
 ```
 
 ---
 
-## 7. Next Implementation Milestones
+## 7. Implementation Status Summary
 
-1. **Milestone 1 — Backend Foundation & Deterministic Engine:** Set up `backend/`, SQLite schema, and unit-tested `engine/` (`fsrs.py`, `mastery.py`, `knowledge_graph.py`, `debugger_rules.py`, `adaptive.py`).
-2. **Milestone 2 — Gemini Grounded AI & Ingestion:** Implement `provider.py` (Gemini + embeddings), PDF/text ingestion, Core-6 generator + Critic gate, semantic grader, and DBMS ACID demo seeder.
-3. **Milestone 3 — Frontend Shell & 5 Destinations:** Build React + Tailwind UI with Quirko visual identity (`#17182B`, `#FFB45D`, `#9B8CFF`, `#70D6B2`, `#FFF2D9`), React Flow Knowledge Map, and Recharts calibration/retention views.
-4. **Milestone 4 — End-to-End ACID Demo & Verification:** Verify the full flow from ingestion/demo launch → Absurd Story → intentional Atomicity/Isolation confusion → Learning Debugger → Comparison Table intervention → unassisted transfer pass → Knowledge Map & FSRS update.
+1. **Deterministic Engine & SQLite Layer:** Implemented and unit-tested (`fsrs.py`, `mastery.py`, `knowledge_graph.py`, `debugger_rules.py`, `adaptive.py`, `schema.sql`, `repository.py`).
+2. **Multi-Provider Grounded AI Layer:** Implemented `CloudflareAIProvider` (`httpx` async REST chat + JSON mode fallback + normalization + error classification + `/health/ai`), `GeminiAIProvider`, `LocalFallbackAIProvider`, and honest `validation_status = "flagged"` fallback tracking.
+3. **Redesigned Landing, Auth & Studio UI:** Implemented Quirko Landing Page, `AuthDialog`, Quirk mascot expressions, interactive Studio preview, and all 5 workspace destinations (`Today`, `Subjects`, `Learn`, `Practice`, `Knowledge Map`).
+4. **OSI Reference Model Interactive Demo:** Replaced legacy DBMS ACID seeders with an isolated Demo Student account (`POST /api/auth/demo`) preloaded with all 7 OSI layers, Network vs. Transport Layer debugger flow, and **Restore Initial Demo** support (`POST /api/spaces/demo-osi?reset=true`).
