@@ -64,10 +64,19 @@ class GeminiAIProvider:
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        result = self._client.models.embed_content(
-            model=self._embedding_model,
-            contents=texts,
-        )
+        try:
+            result = self._client.models.embed_content(
+                model=self._embedding_model,
+                contents=texts,
+            )
+        except Exception as exc:
+            if "NOT_FOUND" in str(exc) and self._embedding_model != "gemini-embedding-001":
+                result = self._client.models.embed_content(
+                    model="gemini-embedding-001",
+                    contents=texts,
+                )
+            else:
+                raise
         embeddings = getattr(result, "embeddings", None) or []
         return [list(emb.values) for emb in embeddings]
 

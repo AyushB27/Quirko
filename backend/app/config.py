@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,9 +15,18 @@ class Settings(BaseSettings):
     db_path: Path = Path("./data/quirko.db")
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    gemini_api_key: str = ""
-    gemini_chat_model: str = "gemini-2.5-flash"
-    gemini_embedding_model: str = "text-embedding-004"
+    gemini_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("QUIRKO_GEMINI_API_KEY", "GEMINI_API_KEY"),
+    )
+    gemini_chat_model: str = Field(
+        default="gemini-4-hydrogen",
+        validation_alias=AliasChoices("QUIRKO_GEMINI_CHAT_MODEL", "GEMINI_CHAT_MODEL"),
+    )
+    gemini_embedding_model: str = Field(
+        default="gemini-embedding-001",
+        validation_alias=AliasChoices("QUIRKO_GEMINI_EMBEDDING_MODEL", "GEMINI_EMBEDDING_MODEL"),
+    )
 
     model_config = SettingsConfigDict(
         env_prefix="QUIRKO_",

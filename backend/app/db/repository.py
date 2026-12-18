@@ -201,7 +201,16 @@ class QuirkoRepository:
                     (cid, space_id, ch_title, len(chapter_ids)),
                 )
             requested_id = item.get("id")
-            concept_id = requested_id if requested_id in existing_concepts else new_id("con")
+            if preserve_existing:
+                concept_id = requested_id if requested_id in existing_concepts else new_id("con")
+            elif requested_id:
+                conflict = self.conn.execute(
+                    "SELECT 1 FROM concepts WHERE id = ? AND space_id != ?",
+                    (requested_id, space_id),
+                ).fetchone()
+                concept_id = new_id("con") if conflict else requested_id
+            else:
+                concept_id = new_id("con")
             name_to_id[item["name"].lower()] = concept_id
             self.conn.execute(
                 """
